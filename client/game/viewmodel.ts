@@ -1,54 +1,131 @@
-// The gun in the player's hands (grey-box until M2): drawn in front of the camera, kicks back on each
-// shot, lowers while switching or reloading, and is hidden behind the scope.
+// The gun in the player's hands, drawn in a scene of its own over the world (so it never sinks into a
+// wall): the pistol with its first-person arms and their clips (fire, reload), the sniper rifle on
+// its own. Kicks back on each shot, bobs while walking, lowers while switching, and is hidden behind
+// the scope.
 
 import * as THREE from 'three';
-import type { WeaponId } from '../../shared/constants';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { RULES, type WeaponId } from '../../shared/constants';
+import type { Assets } from './assets';
+import type { FigureKit } from './figures';
+
+interface Rig {
+  root: THREE.Object3D;
+  /** Rest position in front of the camera, and turn about the vertical axis. */
+  rest: THREE.Vector3;
+  yaw: number;
+  /** Muzzle, in the rig's frame. */
+  muzzle: THREE.Vector3;
+  mixer?: THREE.AnimationMixer;
+  fire?: THREE.AnimationAction;
+  reload?: THREE.AnimationAction;
+}
+
+/** Parts of the pistol file's single 9 s clip (30 fps frames). */
+const PISTOL_CLIPS = { fire: [0, 14], reload: [15, 69] } as const;
 
 export class ViewModel {
-  readonly root = new THREE.Group();
-  private readonly guns: Record<WeaponId, THREE.Group>;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.01, 20);
+  private rigs: Partial<Record<WeaponId, Rig>> = {};
   private kick = 0;
+  private bob = 0;
+  private reloading = false;
   private readonly flash: THREE.Mesh;
 
-  constructor(camera: THREE.Camera) {
-    const metal = new THREE.MeshLambertMaterial({ color: '#2b2c2e' });
-    const wood = new THREE.MeshLambertMaterial({ color: '#5b4636' });
-    const part = (g: THREE.Group, w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      mesh.position.set(x, y, z);
-      g.add(mesh);
-    };
-    const pistol = new THREE.Group();
-    part(pistol, 0.035, 0.05, 0.2, 0, 0, -0.1, metal); // slide
-    part(pistol, 0.03, 0.11, 0.05, 0, -0.07, -0.02, metal); // grip
-    const sniper = new THREE.Group();
-    part(sniper, 0.04, 0.06, 0.7, 0, 0, -0.35, metal); // barrel and action
-    part(sniper, 0.05, 0.09, 0.32, 0, -0.04, 0.12, wood); // stock
-    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.26, 12), metal);
-    scope.rotation.x = Math.PI / 2;
-    scope.position.set(0, 0.06, -0.2);
-    sniper.add(scope);
-    this.guns = { pistol, sniper };
-    for (const g of [pistol, sniper]) this.root.add(g);
-    this.flash = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffd27a' }));
-    this.root.add(this.flash);
-    this.root.position.set(0.2, -0.2, -0.45);
-    camera.add(this.root);
+  constructor() {
+    this.scene.add(new THREE.HemisphereLight('#e6ecef', '#4d473d', 1.2));
+    const key = new THREE.DirectionalLight('#fff1dc', 2);
+    key.position.set(-1, 2, 1);
+    this.scene.add(key, this.camera);
+    this.flash = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffd27a' }));
+    this.flash.visible = false;
+    this.camera.add(this.flash);
   }
 
-  shot(): void {
+  async load(assets: Assets, kit: FigureKit): Promise<void> {
+    // pistol: the arms file faces +z with the shoulders at the back, in centimetres; turned round,
+    // the shoulders sit just behind the eye and the pistol about half a metre ahead
+    const src = await assets.animated('weapons', 'pistol');
+    const arms = cloneSkinned(src.scene);
+    arms.scale.setScalar(0.01);
+    arms.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.frustumCulled = false;
+    });
+    const pistol: Rig = { root: arms, rest: new THREE.Vector3(0.11, -0.15, -0.46), yaw: Math.PI, muzzle: new THREE.Vector3(0.11, -0.11, -0.6) };
+    const all = src.animations[0];
+    if (all) {
+      pistol.mixer = new THREE.AnimationMixer(arms);
+      const part = (name: string, [a, b]: readonly [number, number]) => {
+        const act = pistol.mixer!.clipAction(THREE.AnimationUtils.subclip(all, name, a, b, 30));
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = true;
+        return act;
+      };
+      pistol.fire = part('fire', PISTOL_CLIPS.fire);
+      pistol.reload = part('reload', PISTOL_CLIPS.reload);
+      // stretch the reload clip to the game's reload time
+      pistol.reload.timeScale = (PISTOL_CLIPS.reload[1] - PISTOL_CLIPS.reload[0]) / 30 / RULES.weapons.pistol.reload;
+      pistol.fire.play();
+      pistol.mixer.update(10); // rest on the last frame of the shot, which is the idle pose
+    }
+    // sniper: the same rifle the figures carry, its grip in the right hand's place
+    const rifle = kit.guns.sniper.clone();
+    const sniper: Rig = { root: rifle, rest: new THREE.Vector3(0.15, -0.19, -0.34), yaw: 0, muzzle: new THREE.Vector3(0.15, -0.15, -1.26) };
+    for (const r of [pistol, sniper]) {
+      r.root.visible = false;
+      this.camera.add(r.root);
+    }
+    this.rigs = { pistol, sniper };
+  }
+
+  /** Copies the world's sky light so the guns match it. */
+  setEnvironment(env: THREE.Texture | null): void {
+    this.scene.environment = env;
+  }
+
+  shot(weapon: WeaponId): void {
     this.kick = 1;
+    const r = this.rigs[weapon];
+    if (r?.fire) {
+      r.reload?.stop();
+      r.fire.reset().play();
+    }
   }
 
-  update(dt: number, s: { weapon: WeaponId; scoped: boolean; lowered: boolean; visible: boolean }): void {
+  update(dt: number, s: { weapon: WeaponId; scoped: boolean; lowered: boolean; reloading: boolean; visible: boolean; moving: number; aspect: number; fov: number }): void {
+    if (Math.abs(this.camera.aspect - s.aspect) > 1e-4 || Math.abs(this.camera.fov - s.fov) > 0.01) {
+      this.camera.aspect = s.aspect;
+      this.camera.fov = s.fov;
+      this.camera.updateProjectionMatrix();
+    }
     this.kick = Math.max(0, this.kick - dt * 8);
-    this.guns.pistol.visible = s.weapon === 'pistol';
-    this.guns.sniper.visible = s.weapon === 'sniper';
-    this.root.visible = s.visible && !s.scoped;
-    const low = s.lowered ? 0.12 : 0;
-    this.root.position.set(0.2, -0.2 - low, -0.45 + this.kick * 0.05);
-    this.root.rotation.x = this.kick * 0.15 - low;
-    this.flash.visible = this.kick > 0.75;
-    this.flash.position.set(0, 0.01, s.weapon === 'sniper' ? -0.72 : -0.22);
+    this.bob += dt * (4 + 6 * s.moving);
+    this.flash.visible = false;
+    for (const w of ['pistol', 'sniper'] as const) {
+      const r = this.rigs[w];
+      if (!r) continue;
+      r.root.visible = s.visible && !s.scoped && w === s.weapon;
+      if (w !== s.weapon) continue;
+      // reload: the pistol plays its clip; the rifle just dips
+      if (s.reloading && !this.reloading && r.reload) r.reload.reset().play();
+      const dip = (s.lowered && !(s.reloading && r.reload) ? 0.12 : 0) + (s.reloading && !r.reload ? 0.04 : 0);
+      const sway = 0.006 * s.moving;
+      r.root.position.set(r.rest.x + Math.sin(this.bob) * sway, r.rest.y - dip + Math.abs(Math.cos(this.bob)) * sway, r.rest.z + this.kick * 0.04);
+      r.root.rotation.set(this.kick * 0.12 - dip, r.yaw, 0);
+      r.mixer?.update(dt);
+      this.flash.visible = r.root.visible && this.kick > 0.75;
+      this.flash.position.copy(r.muzzle).add(r.root.position).sub(r.rest);
+      if (this.flash.visible) this.flash.scale.setScalar(w === 'sniper' ? 1.6 : 1);
+    }
+    this.reloading = s.reloading;
+  }
+
+  render(renderer: THREE.WebGLRenderer): void {
+    if (!Object.values(this.rigs).some((r) => r?.root.visible)) return;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(this.scene, this.camera);
+    renderer.autoClear = true;
   }
 }

@@ -4,7 +4,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import type { BodySnap } from '../shared/net/snapshot';
 import { Assets } from './game/assets';
+import { FigureKit } from './game/figures';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -110,6 +112,18 @@ for (const [i, name] of Object.keys(assets.manifest.weapons).entries()) {
 }
 stats.textContent += `下載 ${(performance.getEntriesByType('resource').reduce((a, r) => a + ((r as PerformanceResourceTiming).transferSize || 0), 0) / 1e6).toFixed(1)} MB`;
 
+// in-game figures: player and enemy with each gun, driven like the game drives them (?figures)
+const kit = await FigureKit.load(assets);
+const figs = [false, false, true, true].map((bot, i) => {
+  const f = kit.make(bot);
+  const b: BodySnap = { id: i, phase: 'alive', crouch: false, scoped: false, weapon: i % 2 ? 'sniper' : 'pistol', shield: false, reloading: false, bot, x: 14 + i * 1.6, y: 0, z: 6, yaw: 0, pitch: 0, hp: 100 };
+  scene.add(f.root);
+  return { f, b };
+});
+const figureTick = (dt: number) => {
+  for (const { f, b } of figs) f.update(b, dt);
+};
+
 const clock = new THREE.Clock();
 function resize(): void {
   renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
@@ -121,7 +135,19 @@ resize();
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   for (const m of mixers) m.update(dt);
+  figureTick(dt);
   controls.update();
   renderer.render(scene, camera);
 });
-(window as unknown as { __gallery: unknown }).__gallery = { scene, camera, controls, renderer, frame: () => renderer.render(scene, camera) };
+(window as unknown as { __gallery: unknown }).__gallery = {
+  scene,
+  camera,
+  controls,
+  renderer,
+  figs,
+  frame: (dt = 1 / 60) => {
+    figureTick(dt);
+    controls.update();
+    renderer.render(scene, camera);
+  },
+};

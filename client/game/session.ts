@@ -15,7 +15,7 @@ import type { Net } from '../net';
 import { saveSettings, type Settings } from '../settings';
 import { Assets } from './assets';
 import { Effects } from './effects';
-import { Figure } from './figures';
+import { FigureKit, type Figure } from './figures';
 import { Hud, ZONE_NAME } from './hud';
 import { Input, KEYS } from './input';
 import { Minimap } from './minimap';
@@ -60,6 +60,7 @@ export class GameView {
   private last = performance.now();
   private raf = 0;
   private zoom = 0; // 0 = normal view, 1 = fully scoped
+  private fade = 0; // simple air drop: black screen 0..1
   private wantWeapon: WeaponId | null = null;
   private reloadPressed = false;
   private killedBy: { name: string | null; how: string } | null = null;
@@ -68,6 +69,7 @@ export class GameView {
   private frameNo = 0;
   private disposed = false;
   private world: World | null = null;
+  private kit: FigureKit | null = null;
   private readonly preset;
   private readonly governor: FrameGovernor;
 
@@ -90,7 +92,7 @@ export class GameView {
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
-    this.view = new ViewModel(this.camera);
+    this.view = new ViewModel();
     this.fx = new Effects(this.scene);
     this.hud = new Hud(container);
     this.hud.appendMinimap(this.minimap.canvas);
@@ -119,14 +121,20 @@ export class GameView {
   private async load(): Promise<void> {
     const assets = new Assets(this.renderer);
     await assets.init();
-    const world = await buildWorld(this.scene, this.renderer, assets, {
-      preset: this.preset,
-      fogNear: 240,
-      fogFar: 420,
-      onProgress: (f) => this.hud.loading(f),
-    });
+    const [world, kit] = await Promise.all([
+      buildWorld(this.scene, this.renderer, assets, {
+        preset: this.preset,
+        fogNear: 240,
+        fogFar: 420,
+        onProgress: (f) => this.hud.loading(f * 0.95),
+      }),
+      FigureKit.load(assets),
+    ]);
+    await this.view.load(assets, kit);
     if (this.disposed) return;
+    this.view.setEnvironment(this.scene.environment);
     this.world = world;
+    this.kit = kit;
     this.hud.loading(null);
     if (import.meta.env.DEV) console.info('world', world.stats, 'loaded', (assets.bytes() / 1e6).toFixed(1), 'MB');
   }
@@ -159,6 +167,7 @@ export class GameView {
     switch (e.e) {
       case 'shot':
         if (e.id === this.me) break; // drawn already when fired
+        this.figures.get(e.id)?.fire();
         if (e.w === 'sniper') this.fx.bullet(e.o, e.d);
         else this.fx.tracer(e.o, this.pistolEnd(e.o, e.d));
         break;
@@ -366,14 +375,14 @@ export class GameView {
     // others, drawn a little in the past
     const bodies = this.interpolated(renderTick);
     for (const b of bodies) {
-      if (b.id === this.me) continue;
+      if (b.id === this.me || !this.kit) continue;
       let f = this.figures.get(b.id);
       if (!f) {
-        f = new Figure(b.id, b.bot);
+        f = this.kit.make(b.bot);
         this.figures.set(b.id, f);
         this.scene.add(f.root);
       }
-      f.update(b);
+      f.update(b, dt);
     }
     for (const [id, f] of this.figures) {
       if (!bodies.some((b) => b.id === id)) {
@@ -420,7 +429,11 @@ export class GameView {
       weapon: (w?.cur ?? 'pistol') as WeaponId,
       scoped: this.zoom > 0.6,
       lowered: !!w && (w.reload > 0 || w.switching > 0),
+      reloading: !!w && w.reload > 0,
       visible: p.active,
+      moving: p.move ? Math.min(1, Math.hypot(p.move.vx, p.move.vz) / RULES.move.sprint) * (p.move.ground ? 1 : 0) : 0,
+      aspect: this.camera.aspect,
+      fov: 55,
     });
     this.fx.update(dt);
 
@@ -434,6 +447,10 @@ export class GameView {
     let center = '';
     if (mine?.phase === 'dropping') center = '空投中…';
     else if (mine?.shield) center = '降落保護中';
+    // simple air drop (企劃 九, comfort option): fade out for the fall, fade in on landing
+    const simpleDrop = this.settings.dropAnim === 'simple' && mine?.phase === 'dropping';
+    this.fade = Math.max(0, Math.min(1, this.fade + (simpleDrop ? dt : -dt) / 0.35));
+    this.hud.fade(this.fade);
     this.hud.frame(now, {
       hp: mine?.hp ?? RULES.hp,
       weapon: p.active && w ? w.cur : null,
@@ -457,6 +474,7 @@ export class GameView {
     if (this.governor.frame(dt * 1000)) this.renderer.setPixelRatio(this.pixelRatio());
     if (this.governor.dropShadows && this.world.sun.castShadow) this.world.setShadows(false);
     this.renderer.render(this.scene, this.camera);
+    this.view.render(this.renderer);
   };
 
   /** Pixels below the scope centre of the 150 m and 200 m marks. */
@@ -472,7 +490,7 @@ export class GameView {
     const m = this.predict.move!;
     const o = { x: m.x, y: m.y + eyeOf(m) - 0.12, z: m.z };
     const d = { x: f.x, y: f.y, z: f.z };
-    this.view.shot();
+    this.view.shot(weapon);
     if (weapon === 'sniper') this.fx.bullet(o, d);
     else this.fx.tracer(o, this.pistolEnd(o, d));
   }

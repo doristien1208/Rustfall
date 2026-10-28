@@ -445,7 +445,8 @@ export const HOLES: Hole[] = [
     prop('wooden_crate_02', x, z, r);
     prop('wooden_crate_01', x + 1.1, z + 0.3, rand() * Math.PI * 2);
     if (rand() < 0.6) prop('cardboard_box_01', x - 0.9, z - 0.2, rand() * Math.PI * 2);
-    if (rand() < 0.5) prop('plastic_crate_01', x + 0.4, z - 0.9, rand() * Math.PI * 2);
+    // (plastic crates left out: their far LOD stays at 10k triangles)
+    if (rand() < 0.5) prop('cardboard_box_01', x + 0.4, z - 0.9, rand() * Math.PI * 2);
   }
   // inside the hall: shelf rows, tool chests, cabinets (health packs go in cabinets in M4)
   for (const z of [-30, -6, 8]) for (const x of [32, 34, 46, 48]) prop('steel_frame_shelves_01', x, z, Q);

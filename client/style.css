@@ -418,6 +418,14 @@ canvas.game {
   top: calc(50% + var(--m200, 6px));
 }
 
+.fade {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: #000;
+  pointer-events: none;
+}
+
 .vignette {
   position: absolute;
   inset: 0;

@@ -28,6 +28,7 @@ export class Hud {
     this.root.className = 'hud';
     this.root.innerHTML = `
       <div class="vignette" data-k="vignette"></div>
+      <div class="fade" data-k="fade"></div>
       <div class="dirs" data-k="dirs"></div>
       <div class="cross" data-k="cross"><i></i><i></i><i></i><i></i></div>
       <div class="hitmark" data-k="hitmark"><i></i><i></i><i></i><i></i></div>
@@ -70,6 +71,11 @@ export class Hud {
       this.dropPick(w.x, w.z);
     });
     this.el.mapwrap!.dataset.pin = '';
+  }
+
+  /** Black screen over the view (the simple air drop), 0..1. */
+  fade(alpha: number): void {
+    this.el.fade!.style.opacity = alpha.toFixed(3);
   }
 
   /** Loading bar while the map loads (0..1), hidden with null. */
