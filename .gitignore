@@ -1,0 +1,9 @@
+node_modules/
+dist/
+release/
+logs/
+*.log
+.DS_Store
+.claude/
+CLAUDE.local.md
+assets-src/

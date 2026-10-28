@@ -1,0 +1,26 @@
+{
+  "name": "rustfall",
+  "version": "0.0.1",
+  "private": true,
+  "description": "rustfall：廢城與廢工廠的第一人稱網頁射擊（狙擊＋手槍），4 名玩家＋10 名電腦",
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/three": "0.186.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.3.1",
+    "vitest": "^5.0.3"
+  }
+}
