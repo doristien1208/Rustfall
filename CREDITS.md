@@ -26,4 +26,5 @@ Only the base-colour (diffuse) maps were downloaded (2026-10-28); the other chan
   - footsteps: florianreichelt 459964 (concrete), Phil25 208101 (metal), PotatokingXII 352870 (gravel), Fission9 521587 (grass), martian 19292 (wood)
   - explosion: tommccann 235968 · ricochet: aust_paul 30932 · whizz-by: Daleonfire 505238
   - bolt-action cycle: Zott820 370345 · pistol reload: nioczkus 396331
+  - gunshots: michorvath 427592 (9 mm pistol), kyles 450854 (Lee Enfield .303 rifle), qubodup 815476 (distant sniper shot)
   - wooden crate: DeltaCode 667655 · barrel bangs: unfa 212463 · waving flag: AlaskaRobotics 221090
