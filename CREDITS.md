@@ -5,6 +5,14 @@ Every asset is CC0 (public domain) unless noted. Raw downloads live in `assets-s
 ## Weapons
 - Pistol: "Retro Style Pistol Lowpoly" by Mohamkey, CC0 — https://opengameart.org/node/152494 (`pistol_fbx.zip`, downloaded 2026-10-28)
 
+## Props (Poly Haven, CC0 — https://polyhaven.com/license)
+1k glTF with only the diffuse maps (plus the alpha masks of the two plants), downloaded 2026-10-28; the glTF files still name normal/ARM maps that we derive ourselves.
+- Barrel_01, barrel_03, propane_tank, small_lpg_tank
+- wooden_crate_01, wooden_crate_02, cardboard_box_01, plastic_crate_01
+- drawer_cabinet, metal_tool_chest, steel_frame_shelves_01
+- covered_car, old_tyre, utility_box_01, metal_trash_can, modular_industrial_pipes_01
+- shrub_sorrel_01, fern_02
+
 ## Textures and sky (Poly Haven, CC0 — https://polyhaven.com/license)
 Only the base-colour (diffuse) maps were downloaded (2026-10-28); the other channels are derived by our build script.
 - concrete_wall_008 (2k), asphalt_02 (2k), red_brick_03 (2k), peeling_painted_wall (2k), gravel_floor_02 (2k), sparse_grass (2k)
@@ -13,3 +21,9 @@ Only the base-colour (diffuse) maps were downloaded (2026-10-28); the other chan
 
 ## Sounds
 - "100 CC0 SFX #2" by rubberduck, CC0 — https://opengameart.org/content/100-cc0-sfx-2 (`sfx_100_v2.zip`, downloaded 2026-10-28)
+- Freesound, each page marked Creative Commons 0 (downloaded by the user, 2026-10-28), https://freesound.org/people/<author>/sounds/<id>/:
+  - wind loop: dhallcomposer 697217 · bush movement: j1987 106114
+  - footsteps: florianreichelt 459964 (concrete), Phil25 208101 (metal), PotatokingXII 352870 (gravel), Fission9 521587 (grass), martian 19292 (wood)
+  - explosion: tommccann 235968 · ricochet: aust_paul 30932 · whizz-by: Daleonfire 505238
+  - bolt-action cycle: Zott820 370345 · pistol reload: nioczkus 396331
+  - wooden crate: DeltaCode 667655 · barrel bangs: unfa 212463 · waving flag: AlaskaRobotics 221090
