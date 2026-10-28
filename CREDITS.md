@@ -5,6 +5,10 @@ Every asset is CC0 (public domain) unless noted. Raw downloads live in `assets-s
 ## Weapons
 - Pistol: "Retro Style Pistol Lowpoly" by Mohamkey, CC0 — https://opengameart.org/node/152494 (`pistol_fbx.zip`, downloaded 2026-10-28)
 
+## CC BY 4.0 (credit shown in the game's credits)
+- "Sniper" by bumstrum, CC BY 4.0, via Sketchfab — https://sketchfab.com/3d-models/sniper-ac84ffacbbb34504a528446e241465f6 (`sniper.glb`, downloaded by the user 2026-10-28)
+- "animated pistol" by bumstrum, CC BY 4.0, via Sketchfab — https://sketchfab.com/models/30d1b612b2334a8294b02692b8c10cf1 (`animated_pistol.glb`, downloaded by the user 2026-10-28)
+
 ## Props (Poly Haven, CC0 — https://polyhaven.com/license)
 1k glTF with only the diffuse maps (plus the alpha masks of the two plants), downloaded 2026-10-28; the glTF files still name normal/ARM maps that we derive ourselves.
 - Barrel_01, barrel_03, propane_tank, small_lpg_tank
