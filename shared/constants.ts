@@ -1,2 +1,101 @@
 /** Shown on the entry screen and in /healthz; bump it with package.json for each release. */
-export const VERSION = '0.0.1';
+export const VERSION = '0.1.0';
+
+/** The test machine runs this game on 3200 (confirmed by the user, 2026-10-28). */
+export const DEFAULT_PORT = 3200;
+
+/** Simulation rate: the server steps the world 60 times a second, clients predict at the same rate. */
+export const TICK_HZ = 60;
+export const TICK_MS = 1000 / TICK_HZ;
+export const DT = 1 / TICK_HZ;
+/** A snapshot goes out every SNAP_EVERY ticks (30 Hz). */
+export const SNAP_EVERY = 2;
+
+export const MAX_PLAYERS = 4;
+export const NAME_MIN = 2;
+export const NAME_MAX = 12;
+
+/**
+ * Game rules (企劃 三、四、七). Values the plan marks 暫定 live here so play-testing can tune them in one
+ * place. Lengths in metres, times in seconds, speeds in m/s, angles in degrees.
+ */
+export const RULES = {
+  hp: 100,
+  respawnDelay: 6,
+  disconnectGrace: 10,
+  drop: {
+    height: 60,
+    duration: 3,
+    landingShield: 1,
+  },
+  move: {
+    radius: 0.35,
+    standHeight: 1.8,
+    crouchHeight: 1.2,
+    standEye: 1.62,
+    crouchEye: 1.05,
+    walk: 4.5,
+    sprint: 6.5,
+    crouch: 2.2,
+    scoped: 2.0,
+    ladder: 2.5,
+    gravity: 20,
+    jumpSpeed: 6.3, // apex about 1 m
+    groundAccel: 50,
+    airAccel: 8,
+    step: 0.4,
+    /** Highest ledge (above the feet) a jump can pull the player onto. */
+    mantleReach: 2.0,
+    mantleTime: 0.45,
+  },
+  /** Score per hit by zone, and for kills (企劃 四). */
+  score: {
+    hit: { head: 20, torso: 10, arm: 5, leg: 6 },
+    killPlayer: 100,
+    killBot: 50,
+    headshotBonus: 50,
+  },
+  zoneMultiplier: { head: 2.0, torso: 1.0, arm: 0.65, leg: 0.75 },
+  weapons: {
+    pistol: {
+      name: '手槍',
+      damage: 22,
+      falloffStart: 10,
+      falloffEnd: 40,
+      falloffMin: 0.6,
+      interval: 0.18,
+      magazine: 12,
+      reload: 1.6,
+      /** Spread (half-angle) at rest, and what moving, jumping and firing add. */
+      spread: 0.6,
+      spreadMove: 2.0,
+      spreadAir: 4.0,
+      spreadPerShot: 0.6,
+      spreadRecovery: 3.0, // degrees per second
+      crouchFactor: 0.6,
+    },
+    sniper: {
+      name: '狙擊槍',
+      damage: 85,
+      interval: 1.3,
+      magazine: 5,
+      reload: 3.0,
+      muzzleSpeed: 550,
+      gravity: 9.8,
+      zoom: 4,
+      /** Unscoped shots stray up to this many degrees (企劃 四: a sticker on the screen does not help). */
+      hipSpread: 8,
+      scopedSpread: 0.05,
+      /** Scope sway amplitude in degrees; holding breath (Shift) steadies it for a while. */
+      sway: 0.35,
+      breath: 2,
+      maxRange: 600,
+    },
+  },
+  /** Server rewinds targets by at most this much when checking a shot (企劃 二). */
+  maxRewind: 0.2,
+} as const;
+
+export type WeaponId = keyof typeof RULES.weapons;
+export const WEAPONS: readonly WeaponId[] = ['pistol', 'sniper'];
+export type Zone = keyof typeof RULES.zoneMultiplier;

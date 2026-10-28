@@ -1,0 +1,81 @@
+// The map from above, drawn once into a canvas: the small minimap in the corner and the big map the
+// player clicks to choose a drop point (企劃 三).
+
+import { bottom } from '../../shared/map/geom';
+import { MAP_HALF, SHAPES, ZONES } from '../../shared/map/layout';
+import { COLORS } from './world';
+
+const SIZE = MAP_HALF * 2;
+
+/** Draws the whole map into a square canvas of `px` pixels. */
+export function drawMap(px: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = c.height = px;
+  const g = c.getContext('2d')!;
+  const k = px / SIZE;
+  const X = (x: number) => (x + MAP_HALF) * k;
+  const Z = (z: number) => (z + MAP_HALF) * k;
+  const zone = (x0: number, z0: number, x1: number, z1: number, color: string) => {
+    g.fillStyle = color;
+    g.fillRect(X(x0), Z(z0), (x1 - x0) * k, (z1 - z0) * k);
+  };
+  zone(-MAP_HALF, -MAP_HALF, ZONES.cityEastX, ZONES.forestNorthZ, '#7c776e');
+  zone(ZONES.cityEastX, -MAP_HALF, ZONES.factoryWestX, ZONES.forestNorthZ, '#625a50');
+  zone(ZONES.factoryWestX, -MAP_HALF, MAP_HALF, ZONES.forestNorthZ, '#6f6d67');
+  zone(-MAP_HALF, ZONES.forestNorthZ, MAP_HALF, MAP_HALF, '#4c5536');
+  // low shapes first so tall ones draw on top
+  const sorted = [...SHAPES].sort((a, b) => bottom(a) + a.h - (bottom(b) + b.h));
+  for (const s of sorted) {
+    if (s.kind === 'parapet' || s.kind === 'trunk') continue;
+    g.fillStyle = s.kind === 'canopy' ? 'rgba(70, 84, 46, 0.85)' : COLORS[s.kind];
+    if (s.shape === 'box') g.fillRect(X(s.x - s.w / 2), Z(s.z - s.d / 2), Math.max(1, s.w * k), Math.max(1, s.d * k));
+    else {
+      g.beginPath();
+      g.arc(X(s.x), Z(s.z), Math.max(1, s.r * k), 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  return c;
+}
+
+/** Map pixel (0..px) to world x/z. */
+export function mapToWorld(px: number, u: number, v: number): { x: number; z: number } {
+  return { x: (u / px) * SIZE - MAP_HALF, z: (v / px) * SIZE - MAP_HALF };
+}
+
+export function worldToMap(px: number, x: number, z: number): { u: number; v: number } {
+  return { u: ((x + MAP_HALF) / SIZE) * px, v: ((z + MAP_HALF) / SIZE) * px };
+}
+
+/** The corner minimap: the map plus an arrow for the player. */
+export class Minimap {
+  readonly canvas = document.createElement('canvas');
+  private readonly base: HTMLCanvasElement;
+
+  constructor(private readonly px: number) {
+    this.canvas.width = this.canvas.height = px;
+    this.canvas.className = 'minimap';
+    this.base = drawMap(px);
+  }
+
+  draw(me: { x: number; z: number; yaw: number } | null): void {
+    const g = this.canvas.getContext('2d')!;
+    g.drawImage(this.base, 0, 0);
+    if (!me) return;
+    const { u, v } = worldToMap(this.px, me.x, me.z);
+    g.save();
+    g.translate(u, v);
+    g.rotate(-me.yaw);
+    g.fillStyle = '#ffe27a';
+    g.strokeStyle = '#1b1b1b';
+    g.beginPath();
+    g.moveTo(0, -7);
+    g.lineTo(5, 5);
+    g.lineTo(0, 2);
+    g.lineTo(-5, 5);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.restore();
+  }
+}

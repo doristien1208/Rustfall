@@ -1,0 +1,236 @@
+// The in-game screen (企劃 九): crosshair or scope, ammo, one line of rank and score, the kill feed,
+// damage shown as a red edge instead of a health bar, hit markers, and the overlays (drop map, death,
+// ranking, pause menu with settings).
+
+import { RULES, type WeaponId } from '../../shared/constants';
+import type { RankRow } from '../../shared/protocol';
+import type { Settings } from '../settings';
+import { drawMap, mapToWorld, worldToMap } from './minimap';
+
+const ZONE_NAME = { head: '爆頭', torso: '身軀', arm: '手部', leg: '腿部' } as const;
+const DROP_PX = 560;
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export class Hud {
+  readonly root: HTMLDivElement;
+  private readonly el: Record<string, HTMLElement> = {};
+  private feed: { html: string; until: number }[] = [];
+  private hitUntil = 0;
+  private hitHead = false;
+  private hurt = 0;
+  private hurtDirs: { a: number; until: number }[] = [];
+  private dropPick: ((x: number, z: number) => void) | null = null;
+  private chosen: { x: number; z: number } | null = null;
+
+  constructor(parent: HTMLElement) {
+    this.root = document.createElement('div');
+    this.root.className = 'hud';
+    this.root.innerHTML = `
+      <div class="vignette" data-k="vignette"></div>
+      <div class="dirs" data-k="dirs"></div>
+      <div class="cross" data-k="cross"><i></i><i></i><i></i><i></i></div>
+      <div class="hitmark" data-k="hitmark"><i></i><i></i><i></i><i></i></div>
+      <div class="scope" data-k="scope"><div class="lens"><div class="h"></div><div class="v"></div><div class="mark m150"><span>150</span></div><div class="mark m200"><span>200</span></div></div></div>
+      <div class="rankline" data-k="rankline"></div>
+      <div class="feed" data-k="feed"></div>
+      <div class="ammo" data-k="ammo"></div>
+      <div class="center" data-k="center"></div>
+      <div class="overlay death" data-k="death"></div>
+      <div class="overlay dropmap" data-k="dropmap">
+        <h2>點地圖選擇降落點</h2>
+        <p class="sub">選定後不可更改；降落中無敵，落地有 1 秒保護。</p>
+        <div class="mapwrap" data-k="mapwrap"></div>
+        <p class="sub" data-k="dropnote"></p>
+      </div>
+      <div class="overlay rank" data-k="rank"></div>
+      <div class="overlay menu" data-k="menu"></div>
+      <div class="overlay click" data-k="click"><div>點畫面開始操作<small>Esc 開選單・Tab 排名</small></div></div>`;
+    for (const n of this.root.querySelectorAll<HTMLElement>('[data-k]')) this.el[n.dataset.k!] = n;
+    parent.append(this.root);
+
+    const map = drawMap(DROP_PX);
+    map.className = 'bigmap';
+    this.el.mapwrap!.append(map);
+    const pin = document.createElement('div');
+    pin.className = 'pin';
+    this.el.mapwrap!.append(pin);
+    map.addEventListener('click', (e) => {
+      if (!this.dropPick || this.chosen) return;
+      const r = map.getBoundingClientRect();
+      const u = ((e.clientX - r.left) / r.width) * DROP_PX;
+      const v = ((e.clientY - r.top) / r.height) * DROP_PX;
+      const w = mapToWorld(DROP_PX, u, v);
+      this.chosen = w;
+      pin.style.left = `${(u / DROP_PX) * 100}%`;
+      pin.style.top = `${(v / DROP_PX) * 100}%`;
+      pin.style.display = 'block';
+      this.el.dropnote!.textContent = '降落點已選定，空投中…';
+      this.dropPick(w.x, w.z);
+    });
+    this.el.mapwrap!.dataset.pin = '';
+  }
+
+  appendMinimap(c: HTMLCanvasElement): void {
+    this.root.append(c);
+  }
+
+  // ---- overlays -----------------------------------------------------------------------------
+
+  showDropMap(onPick: (x: number, z: number) => void): void {
+    this.dropPick = onPick;
+    this.chosen = null;
+    (this.el.mapwrap!.querySelector('.pin') as HTMLElement).style.display = 'none';
+    this.el.dropnote!.textContent = '';
+    this.el.dropmap!.classList.add('on');
+  }
+
+  hideDropMap(): void {
+    this.dropPick = null;
+    this.el.dropmap!.classList.remove('on');
+  }
+
+  get dropMapOpen(): boolean {
+    return this.el.dropmap!.classList.contains('on');
+  }
+
+  showDeath(killer: string | null, how: string, secondsLeft: number): void {
+    const d = this.el.death!;
+    d.classList.add('on');
+    d.innerHTML = `<div><h2>你被擊倒了</h2><p>${killer ? `擊倒者：${esc(killer)}・${how}` : esc(how)}</p><p class="big">${Math.ceil(secondsLeft)}</p><p class="sub">倒數結束後重新選擇降落點，滿血重生</p></div>`;
+  }
+
+  hideDeath(): void {
+    this.el.death!.classList.remove('on');
+  }
+
+  setClickPrompt(on: boolean): void {
+    this.el.click!.classList.toggle('on', on);
+  }
+
+  showRank(on: boolean, rows: RankRow[], me: number | null): void {
+    const r = this.el.rank!;
+    r.classList.toggle('on', on);
+    if (!on) return;
+    r.innerHTML = `<div class="table"><h2>排名</h2><table><tr><th>#</th><th>名稱</th><th>分數</th><th>擊殺</th><th>擊殺電腦</th><th>死亡</th><th>爆頭</th></tr>${rows
+      .map(
+        (x, i) =>
+          `<tr class="${x.id === me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(x.name)}</td><td>${x.score}</td><td>${x.kills}</td><td>${x.botKills}</td><td>${x.deaths}</td><td>${x.headshots}</td></tr>`,
+      )
+      .join('')}</table></div>`;
+  }
+
+  /** Pause menu with settings; `onChange` saves, `onLeave` exits the game. */
+  showMenu(on: boolean, s: Settings, onChange: (s: Settings) => void, onResume: () => void, onLeave: () => void): void {
+    const m = this.el.menu!;
+    m.classList.toggle('on', on);
+    if (!on) return;
+    m.innerHTML = `<div class="panel">
+      <h2>暫停</h2>
+      <label>滑鼠靈敏度 <input type="range" min="0.2" max="3" step="0.05" data-s="sens" value="${s.sens}"><output></output></label>
+      <label>開鏡靈敏度 <input type="range" min="0.5" max="1.5" step="0.05" data-s="scopeSens" value="${s.scopeSens}"><output></output></label>
+      <label>視野 FOV <input type="range" min="70" max="110" step="1" data-s="fov" value="${s.fov}"><output></output></label>
+      <label>鏡頭震動 <input type="range" min="0" max="1" step="0.05" data-s="shake" value="${s.shake}"><output></output></label>
+      <label>空投動畫 <select data-s="dropAnim"><option value="full">完整</option><option value="simple">簡化（淡出淡入）</option></select></label>
+      <label class="row"><input type="checkbox" data-s="sprintFov" ${s.sprintFov ? 'checked' : ''}> 衝刺時視野拉伸</label>
+      <div class="buttons"><button data-a="resume">繼續</button><button data-a="leave" class="danger">離開遊戲（分數寫入戰績）</button></div>
+    </div>`;
+    (m.querySelector('select') as HTMLSelectElement).value = s.dropAnim;
+    const show = () => {
+      for (const i of m.querySelectorAll<HTMLInputElement>('input[type=range]')) {
+        const o = i.nextElementSibling as HTMLOutputElement;
+        o.textContent = i.dataset.s === 'fov' ? `${i.value}°` : i.dataset.s === 'shake' ? `${Math.round(Number(i.value) * 100)}%` : `${Number(i.value).toFixed(2)}×`;
+      }
+    };
+    show();
+    m.oninput = (e) => {
+      const t = e.target as HTMLInputElement | HTMLSelectElement;
+      const key = t.dataset.s as keyof Settings | undefined;
+      if (!key) return;
+      const next = { ...s } as Record<string, unknown>;
+      next[key] = t instanceof HTMLInputElement && t.type === 'checkbox' ? t.checked : t instanceof HTMLSelectElement ? t.value : Number(t.value);
+      Object.assign(s, next);
+      onChange(s);
+      show();
+    };
+    m.onclick = (e) => {
+      const a = (e.target as HTMLElement).dataset.a;
+      if (a === 'resume') onResume();
+      if (a === 'leave') onLeave();
+    };
+  }
+
+  // ---- per-frame --------------------------------------------------------------------------
+
+  kill(html: string, now: number): void {
+    this.feed.push({ html, until: now + 5000 });
+    if (this.feed.length > 4) this.feed.shift();
+  }
+
+  hit(head: boolean, now: number): void {
+    this.hitUntil = now + 180;
+    this.hitHead = head;
+  }
+
+  /** Took damage from a direction (angle relative to where the player looks, radians). */
+  hurtFrom(angle: number, now: number): void {
+    this.hurtDirs.push({ a: angle, until: now + 900 });
+    this.hurt = 1;
+  }
+
+  frame(
+    now: number,
+    s: {
+      hp: number;
+      weapon: WeaponId | null;
+      ammo: number;
+      reloading: boolean;
+      scoped: boolean;
+      spreadPx: number;
+      rankText: string;
+      center: string;
+      /** Scope drop marks, pixels below the centre. */
+      marks: { m150: number; m200: number };
+    },
+  ): void {
+    const e = this.el;
+    e.rankline!.textContent = s.rankText;
+    this.feed = this.feed.filter((f) => f.until > now);
+    e.feed!.innerHTML = this.feed.map((f) => `<div>${f.html}</div>`).join('');
+    e.ammo!.innerHTML = s.weapon ? `<b>${RULES.weapons[s.weapon].name}</b> ${s.reloading ? '<span class="rl">換彈中</span>' : `${s.ammo} / ${RULES.weapons[s.weapon].magazine}`}` : '';
+    e.center!.textContent = s.center;
+    // crosshair: pistol only, hollow, opens with the spread (企劃 九: no centre dot)
+    const showCross = s.weapon === 'pistol';
+    e.cross!.style.display = showCross ? 'block' : 'none';
+    if (showCross) e.cross!.style.setProperty('--gap', `${Math.max(6, s.spreadPx)}px`);
+    e.scope!.style.display = s.scoped ? 'block' : 'none';
+    if (s.scoped) {
+      e.scope!.style.setProperty('--m150', `${s.marks.m150.toFixed(1)}px`);
+      e.scope!.style.setProperty('--m200', `${s.marks.m200.toFixed(1)}px`);
+    }
+    e.hitmark!.style.display = now < this.hitUntil ? 'block' : 'none';
+    e.hitmark!.classList.toggle('head', this.hitHead);
+    // damage: the screen edge reddens with missing health, and flashes when hit
+    this.hurt = Math.max(0, this.hurt - 0.03);
+    const missing = 1 - Math.max(0, s.hp) / RULES.hp;
+    e.vignette!.style.opacity = String(Math.min(0.95, missing * 0.8 + this.hurt * 0.5));
+    e.vignette!.style.filter = `saturate(${1 - missing * 0.5})`;
+    this.hurtDirs = this.hurtDirs.filter((d) => d.until > now);
+    e.dirs!.innerHTML = this.hurtDirs.map((d) => `<i style="transform: rotate(${(-d.a * 180) / Math.PI}deg); opacity:${Math.min(1, (d.until - now) / 500)}"></i>`).join('');
+  }
+
+  /** Marks where the player will land on the drop map (after picking). */
+  markDrop(x: number, z: number): void {
+    const { u, v } = worldToMap(DROP_PX, x, z);
+    const pin = this.el.mapwrap!.querySelector('.pin') as HTMLElement;
+    pin.style.left = `${(u / DROP_PX) * 100}%`;
+    pin.style.top = `${(v / DROP_PX) * 100}%`;
+    pin.style.display = 'block';
+  }
+
+  dispose(): void {
+    this.root.remove();
+  }
+}
+
+export { ZONE_NAME };

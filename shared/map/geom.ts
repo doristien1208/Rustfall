@@ -98,6 +98,33 @@ export function segmentHits(a: Vec3, b: Vec3, s: Shape): boolean {
   return Math.max(t[0], c0) <= Math.min(t[1], c1);
 }
 
+/**
+ * Where the segment a→b first enters the shape, as a fraction 0..1 of the way, or null if it misses.
+ * A segment that starts inside the shape hits at 0.
+ */
+export function segmentEnter(a: Vec3, b: Vec3, s: Shape): number | null {
+  const t: [number, number] = [0, 1];
+  const y0 = bottom(s);
+  if (!slab(a.y, b.y, y0, y0 + s.h, t)) return null;
+  if (s.shape === 'box') {
+    return slab(a.x, b.x, s.x - s.w / 2, s.x + s.w / 2, t) && slab(a.z, b.z, s.z - s.d / 2, s.z + s.d / 2, t) ? t[0] : null;
+  }
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const fx = a.x - s.x;
+  const fz = a.z - s.z;
+  const qa = dx * dx + dz * dz;
+  const qc = fx * fx + fz * fz - s.r * s.r;
+  if (qa < EPS) return qc <= 0 ? t[0] : null;
+  const qb = 2 * (fx * dx + fz * dz);
+  const disc = qb * qb - 4 * qa * qc;
+  if (disc < 0) return null;
+  const root = Math.sqrt(disc);
+  const lo = Math.max(t[0], (-qb - root) / (2 * qa));
+  const hi = Math.min(t[1], (-qb + root) / (2 * qa));
+  return lo <= hi ? lo : null;
+}
+
 /** Is the point inside the shape's footprint (ignoring height)? */
 export function footprintContains(s: Shape, x: number, z: number, margin = 0): boolean {
   if (s.shape === 'box') {

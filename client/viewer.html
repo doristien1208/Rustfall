@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>rustfall 白模草圖</title>
+    <link rel="stylesheet" href="./viewer.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="labels"></div>
+    <aside id="panel">
+      <h1>rustfall 白模草圖 <span id="version"></span></h1>
+      <p class="hint">拖曳旋轉、滾輪縮放、右鍵平移。點地圖任一處（屋頂、車廂、街上）會顯示站在那裡看得到的地面（紅）。</p>
+      <div class="row" id="views"></div>
+      <h2>可攀爬的高點</h2>
+      <div class="row" id="lookouts"></div>
+      <label class="check"><input type="checkbox" id="tunnel" checked /> 顯示地下通道</label>
+      <p id="stats"></p>
+    </aside>
+    <script type="module" src="./viewer.ts"></script>
+  </body>
+</html>

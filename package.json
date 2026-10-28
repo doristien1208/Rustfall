@@ -1,6 +1,6 @@
 {
   "name": "rustfall",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "description": "rustfall：廢城與廢工廠的第一人稱網頁射擊（狙擊＋手槍），4 名玩家＋10 名電腦",
   "type": "module",
@@ -8,17 +8,26 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "concurrently -k -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "tsx watch server/index.ts --port 3200",
+    "dev:client": "vite",
+    "build": "vite build && node scripts/build-server.mjs",
+    "start": "node dist/server/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "three": "0.186.1"
+    "sirv": "^3.0.2",
+    "three": "0.186.1",
+    "ws": "^8.22.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
     "@types/three": "0.186.0",
+    "@types/ws": "^8.18.2",
+    "concurrently": "^10.0.6",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
     "typescript": "~5.9.3",
     "vite": "^8.3.1",
     "vitest": "^5.0.3"

@@ -1,0 +1,122 @@
+:root {
+  --panel: rgba(28, 30, 31, 0.86);
+  --ink: #e9e6df;
+  --quiet: #a9a49a;
+  --accent: #6fb3a8;
+  --danger: #d0583c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #b8c2c7;
+  font-family: system-ui, -apple-system, 'Segoe UI', 'Noto Sans TC', sans-serif;
+  color: var(--ink);
+}
+
+#view {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+#labels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.label {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(20, 20, 20, 0.72);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.label.lookout {
+  background: rgba(30, 90, 84, 0.86);
+}
+
+#panel {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#panel h1 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+#panel.folded > :not(h1) {
+  display: none;
+}
+
+#panel h2 {
+  margin: 10px 0 4px;
+  font-size: 13px;
+  color: var(--quiet);
+}
+
+#version {
+  font-weight: 400;
+  color: var(--quiet);
+}
+
+.hint {
+  margin: 0 0 8px;
+  color: var(--quiet);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+button {
+  padding: 4px 9px;
+  border: 1px solid #5c5a55;
+  border-radius: 5px;
+  background: #34363a;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+button.on {
+  border-color: var(--accent);
+  background: #24514c;
+}
+
+.check {
+  display: block;
+  margin-top: 8px;
+}
+
+#stats {
+  margin: 10px 0 0;
+  white-space: pre-line;
+  color: var(--quiet);
+}

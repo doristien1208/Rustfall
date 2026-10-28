@@ -1,0 +1,472 @@
+// One stay in the game room: renders the world from the player's eyes, predicts the player's own
+// moves and shots, draws everyone else from server snapshots (interpolated a little in the past), and
+// runs the overlays (drop map, death, ranking, pause menu).
+
+import * as THREE from 'three';
+import { DT, RULES, TICK_HZ, type WeaponId } from '../../shared/constants';
+import type { Vec3 } from '../../shared/map/geom';
+import type { BodySnap, Snapshot } from '../../shared/net/snapshot';
+import { BIT, WEAPON_CODE, type PackedInput, type RankRow, type S2C } from '../../shared/protocol';
+import { rayWorld } from '../../shared/sim/collide';
+import type { GameEvent, PlayerInput } from '../../shared/sim/game';
+import { eyeOf, lookDir } from '../../shared/sim/move';
+import { spreadDir, spreadOf } from '../../shared/sim/weapons';
+import type { Net } from '../net';
+import { saveSettings, type Settings } from '../settings';
+import { Effects } from './effects';
+import { Figure } from './figures';
+import { Hud, ZONE_NAME } from './hud';
+import { Input, KEYS } from './input';
+import { Minimap } from './minimap';
+import { Playback } from './playback';
+import { Predictor } from './predict';
+import { ViewModel } from './viewmodel';
+import { buildWorld } from './world';
+
+const BASE_SENS = 0.0022; // radians per pixel at sensitivity 1
+const SCOPE_ZOOM = RULES.weapons.sniper.zoom;
+const SN = RULES.weapons.sniper;
+/** Bullet drop below the line of the barrel after `d` metres. */
+const dropAt = (d: number) => 0.5 * SN.gravity * (d / SN.muzzleSpeed) ** 2;
+/** The scope is zeroed at 100 m (企劃 四): the barrel points this much above the line of sight. */
+const ZERO = Math.atan(dropAt(100) / 100);
+/** How far below the crosshair a bullet lands at `d` metres, as an angle. */
+const markAngle = (d: number) => Math.atan((dropAt(d) - d * Math.tan(ZERO)) / d);
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const lerpAngle = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+
+export class GameView {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly input: Input;
+  private readonly hud: Hud;
+  private readonly minimap = new Minimap(180);
+  private readonly view: ViewModel;
+  private readonly fx: Effects;
+  private readonly predict = new Predictor();
+  private readonly playback = new Playback();
+  private readonly figures = new Map<number, Figure>();
+  private snaps: Snapshot[] = [];
+  private rank: RankRow[] = [];
+  private yaw = 0;
+  private pitch = 0;
+  private seq = 0;
+  private acc = 0;
+  private last = performance.now();
+  private raf = 0;
+  private zoom = 0; // 0 = normal view, 1 = fully scoped
+  private wantWeapon: WeaponId | null = null;
+  private reloadPressed = false;
+  private killedBy: { name: string | null; how: string } | null = null;
+  private dropSent = false;
+  private menuOpen = false;
+  private frameNo = 0;
+  private disposed = false;
+
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly net: Net,
+    private readonly me: number,
+    private readonly settings: Settings,
+    private readonly onExit: () => void,
+  ) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'game';
+    container.append(canvas);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.renderer.shadowMap.enabled = true;
+    this.camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
+    this.camera.rotation.order = 'YXZ';
+    this.scene.add(this.camera);
+    const world = buildWorld(this.scene, { shadows: true, fogNear: 240, fogFar: 420 });
+    world.sun.shadow.mapSize.set(1024, 1024);
+    this.view = new ViewModel(this.camera);
+    this.fx = new Effects(this.scene);
+    this.hud = new Hud(container);
+    this.hud.appendMinimap(this.minimap.canvas);
+    this.input = new Input(canvas, new URLSearchParams(location.search).has('free'));
+    canvas.addEventListener('click', () => {
+      if (!this.hud.dropMapOpen && !this.menuOpen) this.input.lock();
+    });
+    this.input.onLockChange = (locked) => {
+      if (!locked && !this.hud.dropMapOpen && !this.disposed) this.openMenu(true);
+      if (locked) this.openMenu(false);
+    };
+    net.onSnapshot = (s, at) => this.onSnapshot(s, at);
+    addEventListener('resize', this.resize);
+    this.resize();
+    this.raf = requestAnimationFrame(this.frame);
+    if (import.meta.env.DEV) (window as unknown as { __game: GameView }).__game = this; // for debugging in the dev server
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    removeEventListener('resize', this.resize);
+    this.input.dispose();
+    this.hud.dispose();
+    for (const f of this.figures.values()) f.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    this.net.onSnapshot = () => {};
+  }
+
+  // ---- network --------------------------------------------------------------------------------
+
+  onMessage(m: S2C): void {
+    if (m.t === 'rank') this.rank = m.rows;
+    if (m.t === 'ev') for (const e of m.ev) this.onEvent(e);
+  }
+
+  private nameOf(id: number): string {
+    return this.rank.find((r) => r.id === id)?.name ?? '電腦敵人';
+  }
+
+  private onEvent(e: GameEvent): void {
+    const now = performance.now();
+    switch (e.e) {
+      case 'shot':
+        if (e.id === this.me) break; // drawn already when fired
+        if (e.w === 'sniper') this.fx.bullet(e.o, e.d);
+        else this.fx.tracer(e.o, this.pistolEnd(e.o, e.d));
+        break;
+      case 'impact':
+        this.fx.impact(e.p, e.body);
+        this.fx.stopNear(e.p);
+        break;
+      case 'hit':
+        if (e.by === this.me) this.hud.hit(e.zone === 'head', now);
+        if (e.to === this.me) {
+          const me = this.myBody();
+          if (me) {
+            const a = Math.atan2(-(e.from.x - me.x), -(e.from.z - me.z)) - this.yaw;
+            this.hud.hurtFrom(Math.atan2(Math.sin(a), Math.cos(a)), now);
+          }
+        }
+        break;
+      case 'kill': {
+        const killer = this.nameOf(e.by);
+        const victim = this.nameOf(e.to);
+        const how = `${RULES.weapons[e.w].name}・${ZONE_NAME[e.zone]}・${e.dist} 公尺`;
+        this.hud.kill(`<b class="${e.by === this.me ? 'me' : ''}">${esc(killer)}</b> <span class="w">[${how}]</span> <b class="${e.to === this.me ? 'me' : ''}">${esc(victim)}</b>`, now);
+        if (e.to === this.me) this.killedBy = { name: killer, how };
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  private pistolEnd(o: Vec3, d: Vec3): Vec3 {
+    const b = { x: o.x + d.x * 200, y: o.y + d.y * 200, z: o.z + d.z * 200 };
+    const hit = rayWorld(o, b);
+    return hit ? { x: o.x + (b.x - o.x) * hit.t, y: o.y + (b.y - o.y) * hit.t, z: o.z + (b.z - o.z) * hit.t } : b;
+  }
+
+  private onSnapshot(s: Snapshot, at: number): void {
+    this.playback.observe(s.tick, at);
+    this.snaps.push(s);
+    if (this.snaps.length > 40) this.snaps.shift();
+    const body = s.bodies.find((b) => b.id === this.me);
+    if (!s.self || !body) return;
+    // a reloaded page resumes the same player: continue numbering inputs after what the server has seen
+    if (this.seq < s.self.lastSeq) this.seq = s.self.lastSeq;
+    if (body.phase === 'alive') {
+      if (!this.predict.active) {
+        this.predict.reset(s.self);
+        this.yaw = body.yaw;
+      } else this.predict.reconcile(s.self);
+    } else if (this.predict.active) this.predict.reset(null);
+    this.phaseChanged(body.phase, s.self.respawnIn);
+  }
+
+  private lastPhase = '';
+  private phaseChanged(phase: string, respawnIn: number): void {
+    if (phase === 'waiting' || (phase === 'dead' && respawnIn <= 0)) {
+      if (!this.hud.dropMapOpen && !this.dropSent) {
+        this.hud.hideDeath();
+        if (document.pointerLockElement) document.exitPointerLock();
+        this.openMenu(false);
+        this.hud.showDropMap((x, z) => {
+          this.dropSent = true;
+          this.net.send({ t: 'drop', x, z });
+          this.input.lock();
+        });
+      }
+    }
+    if (phase === 'dead' && respawnIn > 0) this.hud.showDeath(this.killedBy?.name ?? null, this.killedBy?.how ?? '', respawnIn);
+    if (phase === 'dropping' && this.lastPhase !== 'dropping') {
+      this.hud.hideDropMap();
+      this.hud.hideDeath();
+    }
+    if (phase !== 'dead' && phase !== 'waiting') this.dropSent = false;
+    if (phase === 'dead' && this.lastPhase !== 'dead') this.dropSent = false;
+    this.lastPhase = phase;
+  }
+
+  private myBody(): BodySnap | undefined {
+    return this.snaps.at(-1)?.bodies.find((b) => b.id === this.me);
+  }
+
+  // ---- input --------------------------------------------------------------------------------
+
+  private openMenu(on: boolean): void {
+    this.menuOpen = on;
+    this.hud.showMenu(
+      on,
+      this.settings,
+      (s) => saveSettings(s),
+      () => this.input.lock(),
+      () => {
+        this.net.send({ t: 'leave' });
+        this.onExit();
+      },
+    );
+  }
+
+  /** Builds one fixed-step input from the keys and the view; fires if a click is waiting. */
+  private buildInput(renderTick: number): PlayerInput {
+    const i = this.input;
+    const on = i.active;
+    const mz = on ? (i.is(KEYS.forward) ? 1 : 0) - (i.is(KEYS.back) ? 1 : 0) : 0;
+    const mx = on ? (i.is(KEYS.right) ? 1 : 0) - (i.is(KEYS.left) ? 1 : 0) : 0;
+    const w = this.predict.weapons;
+    const scope = on && i.mouseRight && (this.wantWeapon ?? w?.cur) === 'sniper';
+    const inp: PlayerInput = {
+      seq: ++this.seq,
+      mx,
+      mz,
+      yaw: this.yaw,
+      pitch: this.pitch,
+      jump: on && i.is(KEYS.jump),
+      crouch: on && i.is(KEYS.crouch),
+      sprint: on && i.is(KEYS.sprint),
+      scope,
+      breath: scope && i.is(KEYS.sprint),
+      reload: this.reloadPressed,
+      weapon: this.wantWeapon ?? undefined,
+    };
+    this.reloadPressed = false;
+    const clicks = i.takeClicks();
+    if (clicks > 0 && w && this.predict.move && on) {
+      const m = this.predict.move;
+      const spread = spreadOf(w, { moving: Math.hypot(m.vx, m.vz) > 0.5, air: !m.ground, crouch: m.crouch, scoped: this.predict.scoped });
+      const sw = this.sway();
+      const zero = w.cur === 'sniper' ? ZERO : 0;
+      const aim = lookDir(this.yaw + sw.yaw, this.pitch + sw.pitch + zero);
+      const d = spreadDir(aim, spread, Math.random(), Math.random());
+      inp.fire = { x: d.x, y: d.y, z: d.z, rt: Math.floor(renderTick) };
+    }
+    return inp;
+  }
+
+  /** Scope sway (radians); holding breath steadies it while breath lasts. */
+  private sway(): { yaw: number; pitch: number } {
+    if (!this.predict.scoped || !this.predict.weapons) return { yaw: 0, pitch: 0 };
+    const steady = this.input.is(KEYS.sprint) && this.predict.weapons.breath > 0 ? 0.15 : 1;
+    const t = performance.now() / 1000;
+    const amp = ((RULES.weapons.sniper.sway * Math.PI) / 180) * steady;
+    return { yaw: Math.sin(t * 0.9) * amp, pitch: Math.sin(t * 1.3 + 1) * amp * 0.7 };
+  }
+
+  private pack(inp: PlayerInput): PackedInput {
+    const bits =
+      (inp.jump ? BIT.jump : 0) |
+      (inp.crouch ? BIT.crouch : 0) |
+      (inp.sprint ? BIT.sprint : 0) |
+      (inp.scope ? BIT.scope : 0) |
+      (inp.breath ? BIT.breath : 0) |
+      (inp.reload ? BIT.reload : 0);
+    return [inp.seq, inp.mx, inp.mz, inp.yaw, inp.pitch, bits, inp.weapon ? WEAPON_CODE[inp.weapon] : 0, inp.fire ? [inp.fire.x, inp.fire.y, inp.fire.z, inp.fire.rt] : 0];
+  }
+
+  // ---- frame --------------------------------------------------------------------------------
+
+  private resize = (): void => {
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  };
+
+  private frame = (now: number): void => {
+    this.raf = requestAnimationFrame(this.frame);
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    this.frameNo++;
+    const i = this.input;
+
+    // look
+    const [mx, my] = i.takeMouse();
+    const scopedK = this.zoom > 0.5 ? (1 / SCOPE_ZOOM) * this.settings.scopeSens : 1;
+    const sens = BASE_SENS * this.settings.sens * scopedK;
+    this.yaw -= mx * sens;
+    this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - my * sens));
+
+    // edge actions
+    if (i.takePressed(KEYS.pistol)) this.wantWeapon = 'pistol';
+    if (i.takePressed(KEYS.sniper)) this.wantWeapon = 'sniper';
+    const wheel = i.takeWheel();
+    if (wheel) this.wantWeapon = (this.wantWeapon ?? this.predict.weapons?.cur ?? 'pistol') === 'pistol' ? 'sniper' : 'pistol';
+    if (i.takePressed(KEYS.reload)) this.reloadPressed = true;
+    if (i.free && i.takePressed('Escape')) this.openMenu(!this.menuOpen); // test mode has no pointer lock to lose
+
+    // fixed steps: predict and send
+    const renderTick = this.playback.at(now);
+    this.acc += dt;
+    const batch: PackedInput[] = [];
+    let steps = 0;
+    while (this.acc >= DT && steps < 6) {
+      this.acc -= DT;
+      steps++;
+      const inp = this.buildInput(renderTick);
+      if (this.predict.active) {
+        const r = this.predict.step(inp);
+        if (r.fired && inp.fire && this.predict.move) this.localShot(r.weapon as WeaponId, inp.fire);
+      }
+      batch.push(this.pack(inp));
+      if (this.wantWeapon && this.predict.weapons?.cur === this.wantWeapon) this.wantWeapon = null;
+    }
+    if (steps === 6) this.acc = 0;
+    if (batch.length) this.net.send({ t: 'in', i: batch });
+
+    // others, drawn a little in the past
+    const bodies = this.interpolated(renderTick);
+    for (const b of bodies) {
+      if (b.id === this.me) continue;
+      let f = this.figures.get(b.id);
+      if (!f) {
+        f = new Figure(b.id, b.bot);
+        this.figures.set(b.id, f);
+        this.scene.add(f.root);
+      }
+      f.update(b);
+    }
+    for (const [id, f] of this.figures) {
+      if (!bodies.some((b) => b.id === id)) {
+        f.dispose();
+        this.figures.delete(id);
+      }
+    }
+
+    // own camera
+    const mine = bodies.find((b) => b.id === this.me);
+    const p = this.predict;
+    let eye: Vec3 | null = null;
+    if (p.active && p.move) {
+      const k = this.acc / DT;
+      eye = { x: lerp(p.prev.x, p.move.x, k), y: lerp(p.prev.y, p.move.y, k) + eyeOf(p.move), z: lerp(p.prev.z, p.move.z, k) };
+    } else if (mine && (mine.phase === 'dropping' || mine.phase === 'dead')) {
+      eye = { x: mine.x, y: mine.y + (mine.phase === 'dead' ? 0.6 : RULES.move.standEye), z: mine.z };
+    }
+    if (eye) this.camera.position.set(eye.x, eye.y, eye.z);
+    else {
+      // waiting to drop: a slow look over the city
+      const t = now / 20000;
+      this.camera.position.set(Math.cos(t) * 140, 90, Math.sin(t) * 140);
+      this.camera.lookAt(0, 0, 0);
+    }
+    const sw = this.sway();
+    if (eye) this.camera.rotation.set(this.pitch + sw.pitch, this.yaw + sw.yaw, 0);
+
+    // field of view: settings are horizontal degrees; scoping zooms in 4× over 0.15 s
+    const scoped = p.active && p.scoped;
+    this.zoom = Math.max(0, Math.min(1, this.zoom + (scoped ? dt : -dt) / 0.15));
+    const sprinting = this.settings.sprintFov && i.is(KEYS.sprint) && i.is(KEYS.forward) ? 1.06 : 1;
+    const hfov = (this.settings.fov * Math.PI) / 180;
+    const tanH = (Math.tan(hfov / 2) * sprinting) / (1 + (SCOPE_ZOOM - 1) * this.zoom);
+    const vfov = (2 * Math.atan(tanH / this.camera.aspect) * 180) / Math.PI;
+    if (Math.abs(this.camera.fov - vfov) > 1e-3) {
+      this.camera.fov = vfov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // gun, effects
+    const w = p.weapons;
+    this.view.update(dt, {
+      weapon: (w?.cur ?? 'pistol') as WeaponId,
+      scoped: this.zoom > 0.6,
+      lowered: !!w && (w.reload > 0 || w.switching > 0),
+      visible: p.active,
+    });
+    this.fx.update(dt);
+
+    // HUD
+    const myRank = this.rank.findIndex((r) => r.id === this.me);
+    const rankRow = this.rank[myRank];
+    const width = this.container.clientWidth;
+    const m = p.move;
+    const spread = w && m ? spreadOf(w, { moving: Math.hypot(m.vx, m.vz) > 0.5, air: !m.ground, crouch: m.crouch, scoped: p.scoped }) : 0;
+    const spreadPx = (Math.tan((spread * Math.PI) / 180) / tanH) * (width / 2);
+    let center = '';
+    if (mine?.phase === 'dropping') center = '空投中…';
+    else if (mine?.shield) center = '降落保護中';
+    this.hud.frame(now, {
+      hp: mine?.hp ?? RULES.hp,
+      weapon: p.active && w ? w.cur : null,
+      ammo: w ? w.ammo[w.cur] : 0,
+      reloading: !!w && w.reload > 0,
+      scoped: this.zoom > 0.6,
+      spreadPx,
+      rankText: rankRow ? `第 ${myRank + 1} 名・${rankRow.score} 分` : '',
+      center,
+      marks: this.scopeMarks(),
+    });
+    this.hud.showRank(i.is(KEYS.rank), this.rank, this.me);
+    this.hud.setClickPrompt(!i.active && !this.menuOpen && !this.hud.dropMapOpen && mine?.phase !== 'dead');
+    if (this.frameNo % 4 === 0) {
+      const pos = p.move ?? (mine && mine.phase !== 'waiting' ? mine : null);
+      this.minimap.draw(pos ? { x: pos.x, z: pos.z, yaw: this.yaw } : null);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  /** Pixels below the scope centre of the 150 m and 200 m marks. */
+  private scopeMarks(): { m150: number; m200: number } {
+    const tanV = Math.tan((this.camera.fov * Math.PI) / 360);
+    const h = this.container.clientHeight / 2;
+    const px = (a: number) => (Math.tan(a) / tanV) * h;
+    return { m150: px(markAngle(150)), m200: px(markAngle(200)) };
+  }
+
+  /** Shows the player's own shot at once (the server's events for it are skipped). */
+  private localShot(weapon: WeaponId, f: { x: number; y: number; z: number }): void {
+    const m = this.predict.move!;
+    const o = { x: m.x, y: m.y + eyeOf(m) - 0.12, z: m.z };
+    const d = { x: f.x, y: f.y, z: f.z };
+    this.view.shot();
+    if (weapon === 'sniper') this.fx.bullet(o, d);
+    else this.fx.tracer(o, this.pistolEnd(o, d));
+  }
+
+  /** Bodies at a fractional server tick, between the two snapshots around it. */
+  private interpolated(tick: number): BodySnap[] {
+    const s = this.snaps;
+    if (!s.length) return [];
+    let a = s[0]!;
+    let b = s[0]!;
+    for (let k = 0; k < s.length; k++) {
+      if (s[k]!.tick <= tick) a = s[k]!;
+      if (s[k]!.tick >= tick) {
+        b = s[k]!;
+        break;
+      }
+      b = s[k]!;
+    }
+    const span = b.tick - a.tick;
+    const k = span > 0 ? Math.max(0, Math.min(1, (tick - a.tick) / span)) : 1;
+    return b.bodies.map((nb) => {
+      const ob = a.bodies.find((x) => x.id === nb.id);
+      if (!ob || ob.phase !== nb.phase) return nb;
+      return { ...nb, x: lerp(ob.x, nb.x, k), y: lerp(ob.y, nb.y, k), z: lerp(ob.z, nb.z, k), yaw: lerpAngle(ob.yaw, nb.yaw, k), pitch: lerp(ob.pitch, nb.pitch, k) };
+    });
+  }
+}
+
+export const SERVER_HZ = TICK_HZ;

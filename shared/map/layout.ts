@@ -39,6 +39,20 @@ export interface Landmark {
   y: number;
 }
 
+/** A ladder against a face; players climb it by walking into it (M1: every lookout and some wagons). */
+export interface Ladder {
+  id: string;
+  /** Foot of the ladder, on the face. */
+  x: number;
+  z: number;
+  /** Unit normal of the face, pointing away from the structure (towards the climber). */
+  nx: number;
+  nz: number;
+  width: number;
+  /** Height of the top the ladder leads onto. */
+  top: number;
+}
+
 export interface Tunnel {
   name: string;
   /** Floor depth below ground. */
@@ -327,6 +341,21 @@ export const TUNNELS: Tunnel[] = [
       [104, 33],
     ],
   },
+];
+
+// Ladders. The roof ones end at an opening of the parapet (pieces 4 m, openings 1.2 m).
+export const LADDERS: Ladder[] = [
+  { id: 'ladder-towers', x: -85.4, z: -90, nx: 0, nz: 1, width: 0.9, top: 45 },
+  { id: 'ladder-hotel', x: -36, z: 57.9, nx: 1, nz: 0, width: 0.9, top: 30 },
+  { id: 'ladder-water', x: 0, z: -67, nx: 0, nz: 1, width: 0.9, top: 25 },
+  { id: 'ladder-gantry', x: -13, z: -13.5, nx: -1, nz: 0, width: 0.9, top: 30 },
+  { id: 'ladder-furnace', x: 75, z: -87, nx: -1, nz: 0, width: 0.9, top: 36 },
+  { id: 'ladder-cooling', x: 79, z: 70, nx: -1, nz: 0, width: 0.9, top: 40 },
+  { id: 'ladder-wagon-w2', x: -7, z: 2, nx: 0, nz: 1, width: 0.8, top: 4.2 },
+  { id: 'ladder-wagon-m2', x: 0, z: 27, nx: 0, nz: 1, width: 0.8, top: 4.2 },
+  { id: 'ladder-wagon-e3', x: 7, z: 57, nx: 0, nz: 1, width: 0.8, top: 4.2 },
+  { id: 'ladder-wagon-w4', x: -7, z: 92, nx: 0, nz: 1, width: 0.8, top: 4.2 },
+  { id: 'ladder-wagon-m0', x: 0, z: -81, nx: 0, nz: 1, width: 0.8, top: 4.2 },
 ];
 
 export const SHAPES: readonly Shape[] = shapes;
