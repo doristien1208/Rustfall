@@ -1,9 +1,30 @@
 // The map from above, drawn once into a canvas: the small minimap in the corner and the big map the
 // player clicks to choose a drop point (企劃 三).
 
-import { bottom } from '../../shared/map/geom';
-import { MAP_HALF, SHAPES, ZONES } from '../../shared/map/layout';
-import { COLORS } from './world';
+import { bottom, type Shape } from '../../shared/map/geom';
+import { HOLES, MAP_HALF, SHAPES, TUNNELS, ZONES } from '../../shared/map/layout';
+
+/** Map colours by kind (roofs seen from above). */
+const COLORS: Record<Shape['kind'], string> = {
+  building: '#8a8a85',
+  lookout: '#4f7f78',
+  parapet: '#76736c',
+  access: '#6e6f6b',
+  hall: '#9c8f80',
+  wall: '#6e6f6b',
+  wagon: '#8b4a2b',
+  container: '#a0522d',
+  car: '#5b4636',
+  barrier: '#c4bfb3',
+  rubble: '#9a958c',
+  tank: '#b7b09c',
+  trunk: '#5b4636',
+  canopy: 'rgba(70, 84, 46, 0.85)',
+  slab: '#8f877b',
+  stair: '#77746c',
+  column: '#5f5b55',
+  prop: '#4f4a43',
+};
 
 const SIZE = MAP_HALF * 2;
 
@@ -23,11 +44,21 @@ export function drawMap(px: number): HTMLCanvasElement {
   zone(ZONES.cityEastX, -MAP_HALF, ZONES.factoryWestX, ZONES.forestNorthZ, '#625a50');
   zone(ZONES.factoryWestX, -MAP_HALF, MAP_HALF, ZONES.forestNorthZ, '#6f6d67');
   zone(-MAP_HALF, ZONES.forestNorthZ, MAP_HALF, MAP_HALF, '#4c5536');
-  // low shapes first so tall ones draw on top
-  const sorted = [...SHAPES].sort((a, b) => bottom(a) + a.h - (bottom(b) + b.h));
+  // the tunnel (dashed) and its stairwells
+  g.setLineDash([4, 3]);
+  g.strokeStyle = '#c9a227';
+  g.lineWidth = Math.max(1, 2 * k);
+  for (const t of TUNNELS) {
+    g.beginPath();
+    t.points.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z))));
+    g.stroke();
+  }
+  g.setLineDash([]);
+  // low shapes first so tall ones draw on top; underground ones and the hall's roof are left out
+  const sorted = [...SHAPES].filter((s) => bottom(s) + s.h > 0.01 && !(s.kind === 'slab' && s.id.startsWith('hall-roof'))).sort((a, b) => bottom(a) + a.h - (bottom(b) + b.h));
   for (const s of sorted) {
     if (s.kind === 'parapet' || s.kind === 'trunk') continue;
-    g.fillStyle = s.kind === 'canopy' ? 'rgba(70, 84, 46, 0.85)' : COLORS[s.kind];
+    g.fillStyle = COLORS[s.kind];
     if (s.shape === 'box') g.fillRect(X(s.x - s.w / 2), Z(s.z - s.d / 2), Math.max(1, s.w * k), Math.max(1, s.d * k));
     else {
       g.beginPath();
@@ -35,6 +66,8 @@ export function drawMap(px: number): HTMLCanvasElement {
       g.fill();
     }
   }
+  g.fillStyle = '#1b1b1b';
+  for (const h of HOLES) g.fillRect(X(h.x0), Z(h.z0), (h.x1 - h.x0) * k, (h.z1 - h.z0) * k);
   return c;
 }
 

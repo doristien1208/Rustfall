@@ -18,6 +18,10 @@ interface ShapeBase {
   opaque: boolean;
   /** Blocks sight but not bullets (foliage). */
   soft?: boolean;
+  /** Surface material (client/public/res manifest name); the client picks one by kind when absent. */
+  mat?: string;
+  /** Collision only: something else draws it (a prop model). */
+  hidden?: boolean;
 }
 
 export interface Box extends ShapeBase {
@@ -53,7 +57,11 @@ export type Kind =
   | 'rubble' // rubble pile, low cover
   | 'tank' // chemical tank
   | 'trunk' // tree trunk
-  | 'canopy'; // tree canopy (soft)
+  | 'canopy' // tree canopy (soft)
+  | 'slab' // floor, roof or ceiling slab
+  | 'stair' // a step or a landing
+  | 'column' // pillar inside a hall
+  | 'prop'; // collision box of a placed model
 
 const EPS = 1e-6;
 

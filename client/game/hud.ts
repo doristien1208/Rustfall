@@ -45,6 +45,7 @@ export class Hud {
       </div>
       <div class="overlay rank" data-k="rank"></div>
       <div class="overlay menu" data-k="menu"></div>
+      <div class="overlay loading" data-k="loading"><div><div class="bar"><i data-k="loadbar"></i></div><small>載入地圖與模型…</small></div></div>
       <div class="overlay click" data-k="click"><div>點畫面開始操作<small>Esc 開選單・Tab 排名</small></div></div>`;
     for (const n of this.root.querySelectorAll<HTMLElement>('[data-k]')) this.el[n.dataset.k!] = n;
     parent.append(this.root);
@@ -69,6 +70,12 @@ export class Hud {
       this.dropPick(w.x, w.z);
     });
     this.el.mapwrap!.dataset.pin = '';
+  }
+
+  /** Loading bar while the map loads (0..1), hidden with null. */
+  loading(f: number | null): void {
+    this.el.loading!.classList.toggle('on', f !== null);
+    if (f !== null) this.el.loadbar!.style.width = `${Math.round(f * 100)}%`;
   }
 
   appendMinimap(c: HTMLCanvasElement): void {
@@ -133,9 +140,11 @@ export class Hud {
       <label>鏡頭震動 <input type="range" min="0" max="1" step="0.05" data-s="shake" value="${s.shake}"><output></output></label>
       <label>空投動畫 <select data-s="dropAnim"><option value="full">完整</option><option value="simple">簡化（淡出淡入）</option></select></label>
       <label class="row"><input type="checkbox" data-s="sprintFov" ${s.sprintFov ? 'checked' : ''}> 衝刺時視野拉伸</label>
+      <label>畫質 <select data-s="quality"><option value="auto">自動</option><option value="low">低</option><option value="mid">中</option><option value="high">高</option></select></label>
+      <p class="sub">畫質在下次進入遊戲時生效。</p>
       <div class="buttons"><button data-a="resume">繼續</button><button data-a="leave" class="danger">離開遊戲（分數寫入戰績）</button></div>
     </div>`;
-    (m.querySelector('select') as HTMLSelectElement).value = s.dropAnim;
+    for (const sel of m.querySelectorAll<HTMLSelectElement>('select')) sel.value = String(s[sel.dataset.s as 'dropAnim' | 'quality']);
     const show = () => {
       for (const i of m.querySelectorAll<HTMLInputElement>('input[type=range]')) {
         const o = i.nextElementSibling as HTMLOutputElement;

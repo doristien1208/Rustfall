@@ -4,7 +4,7 @@
 
 import { RULES } from '../constants';
 import { bottom, footprint, segmentEnter, type Shape, type Vec3 } from '../map/geom';
-import { MAP_HALF, SHAPES } from '../map/layout';
+import { MAP_HALF, SHAPES, inHole } from '../map/layout';
 
 const M = RULES.move;
 
@@ -40,10 +40,11 @@ function circleOverlaps(sol: Solid, x: number, z: number, r: number): boolean {
 
 /**
  * Height of the floor under a body standing at (x, z) with its feet at `feet`: the highest top it may
- * stand on (at most a step above the feet), or 0 for the ground.
+ * stand on (at most a step above the feet). The ground (y = 0) counts unless the spot is over a
+ * stairwell or the body is below it (in the tunnel).
  */
 export function floorAt(x: number, z: number, feet: number, r = M.radius * 0.6): number {
-  let floor = 0;
+  let floor = inHole(x, z) || feet + M.step < 0 ? -50 : 0;
   for (const sol of SOLIDS) {
     if (sol.y1 > feet + M.step + 1e-6 || sol.y1 <= floor) continue;
     if (circleOverlaps(sol, x, z, r)) floor = sol.y1;
@@ -132,10 +133,10 @@ export function rayWorld(a: Vec3, b: Vec3): { t: number; shape: Shape } | null {
     const t = segmentEnter(a, b, sol.s);
     if (t !== null && (!best || t < best.t)) best = { t, shape: sol.s };
   }
-  // the ground
+  // the ground (open over the stairwells)
   if (b.y < 0 && a.y >= 0) {
     const t = a.y / (a.y - b.y);
-    if (!best || t < best.t) best = { t, shape: GROUND };
+    if ((!best || t < best.t) && !inHole(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)) best = { t, shape: GROUND };
   }
   return best;
 }

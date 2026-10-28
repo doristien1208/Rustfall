@@ -7,11 +7,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { VERSION } from '../shared/constants';
 import type { Vec3 } from '../shared/map/geom';
-import { buildWorld } from './game/world';
-import { LANDMARKS, LOOKOUTS, TUNNELS, type Lookout } from '../shared/map/layout';
 import { CELL, groundCells, share, visibleCells } from '../shared/map/analysis';
-
-
+import { LANDMARKS, LOOKOUTS, TUNNELS, type Lookout } from '../shared/map/layout';
+import { Assets } from './game/assets';
+import { PRESETS } from './game/quality';
+import { buildWorld } from './game/world';
 
 const params = new URLSearchParams(location.search);
 document.querySelector('#version')!.textContent = `v${VERSION}`;
@@ -25,6 +25,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.5, 1200);
@@ -32,7 +33,19 @@ const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.495;
 
-const { pickable } = buildWorld(scene, { shadows: true });
+const assets = new Assets(renderer);
+await assets.init();
+const statsLine = document.querySelector<HTMLParagraphElement>('#stats')!;
+// the whole map in one shadow box (the viewer looks at all of it at once)
+const world = await buildWorld(scene, renderer, assets, {
+  preset: { ...PRESETS.high, shadowRange: 125 },
+  fogNear: 400,
+  fogFar: 900,
+  onProgress: (f) => (statsLine.textContent = `載入中 ${(f * 100).toFixed(0)}%`),
+});
+world.update(new THREE.Vector3(0, 0, 0));
+const { pickable } = world;
+if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __camera: camera, __controls: controls }); // for debugging in the dev server
 
 // ---- Tunnel route (drawn on the ground, dashed) -----------------------------------------------
 const tunnelGroup = new THREE.Group();

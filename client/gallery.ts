@@ -56,13 +56,11 @@ for (const id of Object.keys(assets.manifest.models)) {
   const e = assets.manifest.models[id]!;
   const w = e.bounds.max[0]! - e.bounds.min[0]!;
   for (let lod = 0; lod < 3; lod++) {
-    const parts = await assets.prop(id, lod);
-    for (const p of parts) {
-      const m = new THREE.Mesh(p.geometry, p.material);
-      m.position.set(x + w / 2, 0, -lod * 3);
-      m.castShadow = true;
-      scene.add(m);
-    }
+    const { geometry, materials } = await assets.prop(id, lod);
+    const m = new THREE.Mesh(geometry, materials);
+    m.position.set(x + w / 2, 0, -lod * 3);
+    m.castShadow = true;
+    scene.add(m);
   }
   x += w + 0.6;
 }

@@ -13,6 +13,7 @@ import { eyeOf, lookDir } from '../../shared/sim/move';
 import { spreadDir, spreadOf } from '../../shared/sim/weapons';
 import type { Net } from '../net';
 import { saveSettings, type Settings } from '../settings';
+import { Assets } from './assets';
 import { Effects } from './effects';
 import { Figure } from './figures';
 import { Hud, ZONE_NAME } from './hud';
@@ -20,8 +21,9 @@ import { Input, KEYS } from './input';
 import { Minimap } from './minimap';
 import { Playback } from './playback';
 import { Predictor } from './predict';
+import { FrameGovernor, presetOf } from './quality';
 import { ViewModel } from './viewmodel';
-import { buildWorld } from './world';
+import { buildWorld, type World } from './world';
 
 const BASE_SENS = 0.0022; // radians per pixel at sensitivity 1
 const SCOPE_ZOOM = RULES.weapons.sniper.zoom;
@@ -65,6 +67,9 @@ export class GameView {
   private menuOpen = false;
   private frameNo = 0;
   private disposed = false;
+  private world: World | null = null;
+  private readonly preset;
+  private readonly governor: FrameGovernor;
 
   constructor(
     private readonly container: HTMLElement,
@@ -76,18 +81,21 @@ export class GameView {
     const canvas = document.createElement('canvas');
     canvas.className = 'game';
     container.append(canvas);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.preset = presetOf(settings.quality);
+    this.governor = new FrameGovernor(settings.quality === 'auto');
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.preset.antialias, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.shadowMap.enabled = true;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
-    const world = buildWorld(this.scene, { shadows: true, fogNear: 240, fogFar: 420 });
-    world.sun.shadow.mapSize.set(1024, 1024);
     this.view = new ViewModel(this.camera);
     this.fx = new Effects(this.scene);
     this.hud = new Hud(container);
     this.hud.appendMinimap(this.minimap.canvas);
+    this.hud.loading(0);
+    void this.load();
     this.input = new Input(canvas, new URLSearchParams(location.search).has('free'));
     canvas.addEventListener('click', () => {
       if (!this.hud.dropMapOpen && !this.menuOpen) this.input.lock();
@@ -101,6 +109,26 @@ export class GameView {
     this.resize();
     this.raf = requestAnimationFrame(this.frame);
     if (import.meta.env.DEV) (window as unknown as { __game: GameView }).__game = this; // for debugging in the dev server
+  }
+
+  private pixelRatio(): number {
+    return Math.min(devicePixelRatio, this.preset.pixelRatio) * this.governor.scale;
+  }
+
+  /** Loads the textured map; the drop map waits for it. */
+  private async load(): Promise<void> {
+    const assets = new Assets(this.renderer);
+    await assets.init();
+    const world = await buildWorld(this.scene, this.renderer, assets, {
+      preset: this.preset,
+      fogNear: 240,
+      fogFar: 420,
+      onProgress: (f) => this.hud.loading(f),
+    });
+    if (this.disposed) return;
+    this.world = world;
+    this.hud.loading(null);
+    if (import.meta.env.DEV) console.info('world', world.stats, 'loaded', (assets.bytes() / 1e6).toFixed(1), 'MB');
   }
 
   dispose(): void {
@@ -187,7 +215,7 @@ export class GameView {
   private lastPhase = '';
   private phaseChanged(phase: string, respawnIn: number): void {
     if (phase === 'waiting' || (phase === 'dead' && respawnIn <= 0)) {
-      if (!this.hud.dropMapOpen && !this.dropSent) {
+      if (!this.hud.dropMapOpen && !this.dropSent && this.world) {
         this.hud.hideDeath();
         if (document.pointerLockElement) document.exitPointerLock();
         this.openMenu(false);
@@ -424,6 +452,10 @@ export class GameView {
       this.minimap.draw(pos ? { x: pos.x, z: pos.z, yaw: this.yaw } : null);
     }
 
+    if (!this.world) return;
+    this.world.update(this.camera.position);
+    if (this.governor.frame(dt * 1000)) this.renderer.setPixelRatio(this.pixelRatio());
+    if (this.governor.dropShadows && this.world.sun.castShadow) this.world.setShadows(false);
     this.renderer.render(this.scene, this.camera);
   };
 

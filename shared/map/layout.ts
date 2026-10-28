@@ -53,6 +53,25 @@ export interface Ladder {
   top: number;
 }
 
+/** A model placed on the map (企劃 十: one model, many copies drawn with instancing). */
+export interface Placement {
+  model: string;
+  x: number;
+  y: number;
+  z: number;
+  /** Turn about the vertical axis, radians (multiples of π/2 for anything that has a collision box). */
+  rot: number;
+  scale: number;
+}
+
+/** A rectangle where the ground is open (stairwells down to the tunnel). */
+export interface Hole {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
 export interface Tunnel {
   name: string;
   /** Floor depth below ground. */
@@ -84,10 +103,114 @@ function tree(id: string, x: number, z: number, size = 1): void {
   c.soft = true;
 }
 
-/** A car parked along x (or along z with `alongZ`). */
-function car(id: string, x: number, z: number, alongZ = false): void {
-  const [hw, hd] = alongZ ? [0.9, 2.2] : [2.2, 0.9];
-  box(id, 'car', x - hw, z - hd, x + hw, z + hd, 1.4);
+const placements: Placement[] = [];
+
+/** Footprint (x, z) and height of the models that get a collision box, from the asset build. */
+const PROP_SIZE: Record<string, [number, number, number]> = {
+  covered_car: [1.8, 4.38, 1.41],
+  Barrel_01: [0.56, 0.56, 0.88],
+  barrel_03: [0.64, 0.64, 0.93],
+  wooden_crate_02: [0.53, 1.17, 0.46],
+  drawer_cabinet: [1.14, 0.49, 1.88],
+  steel_frame_shelves_01: [1.26, 0.58, 2.46],
+  utility_box_01: [0.52, 0.43, 1.12],
+  metal_trash_can: [1.78, 0.56, 0.91],
+  metal_tool_chest: [0.69, 0.41, 0.65],
+};
+
+/**
+ * Places a model. Models with a known size also get an axis-aligned collision box (so `rot` should be
+ * a multiple of π/2 for them); small clutter (plants, tyres, small crates) only gets drawn.
+ */
+function prop(model: string, x: number, z: number, rot = 0, y = 0, scale = 1): void {
+  placements.push({ model, x, y, z, rot, scale });
+  const size = PROP_SIZE[model];
+  if (!size) return;
+  const quarter = Math.round(rot / (Math.PI / 2)) % 2 !== 0;
+  const [w, d] = quarter ? [size[1] * scale, size[0] * scale] : [size[0] * scale, size[1] * scale];
+  const b = box(`prop-${model}-${placements.length}`, 'prop', x - w / 2, z - d / 2, x + w / 2, z + d / 2, size[2] * scale, y || undefined);
+  b.hidden = true;
+}
+
+/** An abandoned car (a covered car model) parked along x (or along z with `alongZ`). */
+function car(_id: string, x: number, z: number, alongZ = false): void {
+  prop('covered_car', x, z, alongZ ? 0 : Math.PI / 2);
+}
+
+/**
+ * A wall along x (`alongX`) or z from `a` to `b` at `at`, `t` thick and `h` high, with door openings
+ * [centre, width, height]. Each piece is a box; the part over a door is a lintel.
+ */
+function wallWithDoors(id: string, kind: Kind, alongX: boolean, a: number, b: number, at: number, t: number, h: number, doors: [number, number, number][], mat?: string): void {
+  const piece = (k: string, p0: number, p1: number, y0: number, y1: number) => {
+    if (p1 - p0 < 0.05 || y1 - y0 < 0.05) return;
+    const s = alongX ? box(`${id}-${k}`, kind, p0, at - t / 2, p1, at + t / 2, y1 - y0, y0 || undefined) : box(`${id}-${k}`, kind, at - t / 2, p0, at + t / 2, p1, y1 - y0, y0 || undefined);
+    if (mat) s.mat = mat;
+  };
+  let p = a;
+  const sorted = [...doors].sort((x, y) => x[0] - y[0]);
+  for (const [i, [c, w, dh]] of sorted.entries()) {
+    piece(`p${i}`, p, c - w / 2, 0, h);
+    piece(`l${i}`, c - w / 2, c + w / 2, dh, h);
+    p = c + w / 2;
+  }
+  piece('end', p, b, 0, h);
+}
+
+/**
+ * Straight steps from (x, z) along (ux, uz), `width` wide, rising `rise` over `n` steps from `base`.
+ * Each step is solid down to `floor` (no gaps to fall into).
+ */
+function steps(id: string, x: number, z: number, ux: number, uz: number, width: number, n: number, tread: number, rise: number, base: number, floor = base, mat = 'rustmetal'): void {
+  for (let i = 0; i < n; i++) {
+    const s0 = i * tread;
+    const s1 = (i + 1) * tread;
+    // corners of the step along the run and across it
+    const ax = x + ux * s0;
+    const az = z + uz * s0;
+    const bx = x + ux * s1;
+    const bz = z + uz * s1;
+    const vx = -uz * (width / 2);
+    const vz = ux * (width / 2);
+    // rounded so neighbouring steps meet exactly instead of overlapping by a rounding error
+    const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
+    const x0 = r4(Math.min(ax + vx, ax - vx, bx + vx, bx - vx));
+    const x1 = r4(Math.max(ax + vx, ax - vx, bx + vx, bx - vx));
+    const z0 = r4(Math.min(az + vz, az - vz, bz + vz, bz - vz));
+    const z1 = r4(Math.max(az + vz, az - vz, bz + vz, bz - vz));
+    const top = base + (i + 1) * rise;
+    const st = box(`${id}-${i}`, 'stair', x0, z0, x1, z1, top - floor, floor || undefined);
+    st.mat = mat;
+  }
+}
+
+/**
+ * An outside fire escape up a building face: flights of 10 steps zig-zagging in two lanes (the first
+ * against the wall), with landings at both ends. `p` is where the first flight starts on the face,
+ * (ux, uz) the run along the face, (nx, nz) away from the building. An odd number of flights ends on
+ * the far landing, which should line up with an opening in the roof parapet.
+ */
+function fireEscape(id: string, px: number, pz: number, ux: number, uz: number, nx: number, nz: number, height: number, flights: number): void {
+  const lane = 1.2;
+  const run = 3;
+  const rise = height / flights;
+  for (let k = 0; k < flights; k++) {
+    const base = k * rise;
+    const laneOff = (k % 2 === 0 ? 0.5 : 1.5) * lane;
+    const cx = px + nx * laneOff;
+    const cz = pz + nz * laneOff;
+    if (k % 2 === 0) steps(`${id}-f${k}`, cx, cz, ux, uz, lane, 10, run / 10, rise / 10, base);
+    else steps(`${id}-f${k}`, cx + ux * run, cz + uz * run, -ux, -uz, lane, 10, run / 10, rise / 10, base);
+    // landing at the end of this flight, across both lanes
+    const at = k % 2 === 0 ? run : -lane;
+    const lx0 = px + ux * at;
+    const lz0 = pz + uz * at;
+    const lx1 = px + ux * (at + lane) + nx * 2 * lane;
+    const lz1 = pz + uz * (at + lane) + nz * 2 * lane;
+    const top = base + rise;
+    const l = box(`${id}-land${k}`, 'stair', Math.min(lx0, lx1), Math.min(lz0, lz1), Math.max(lx0, lx1), Math.max(lz0, lz1), 0.2, top - 0.2);
+    l.mat = 'grate';
+  }
 }
 
 function barrier(id: string, x: number, z: number, alongZ = false): void {
@@ -210,7 +333,7 @@ box('furnace-stairs', 'access', 97, -96, 104, -79, 34);
 box('shed-north', 'building', 24, -104, 58, -82, 9);
 box('warehouse', 'building', 24, -72, 46, -56, 8);
 box('pump-house', 'building', 60, -72, 74, -60, 6);
-box('hall', 'hall', 24, -47, 108, 21, 14);
+hallInterior();
 box('office', 'building', 64, 32, 84, 48, 12);
 cyl('tank-1', 'tank', 31, 62, 4.5, 10);
 cyl('tank-2', 'tank', 43, 70, 4.5, 10);
@@ -234,6 +357,60 @@ tree('fac-4', 18, 30);
 tree('fac-5', 112, 32);
 tree('fac-6', 54, 40, 1.1);
 
+/**
+ * The assembly hall (企劃 六): corrugated walls with doors, a roof with three skylights, a grid of
+ * columns, catwalks at 6 m along both long walls joined by a bridge, a hole to drop through, and two
+ * stairs up. The pistol zone of the factory.
+ */
+function hallInterior(): void {
+  const [x0, x1, z0, z1, H, t] = [24, 108, -47, 21, 14, 0.4];
+  wallWithDoors('hall-n', 'hall', true, x0, x1, z0, t, H, [[40, 4, 5], [90, 4, 5]]);
+  wallWithDoors('hall-s', 'hall', true, x0, x1, z1, t, H, [[50, 4, 5], [80, 4, 5]]);
+  wallWithDoors('hall-w', 'hall', false, z0 + t / 2, z1 - t / 2, x0, t, H, [[-13, 5, 5]]);
+  wallWithDoors('hall-e', 'hall', false, z0 + t / 2, z1 - t / 2, x1, t, H, [[-20, 4, 5]]);
+  // roof in bands, leaving three skylights across the hall
+  const bands: [number, number][] = [[z0, -30], [-26, -14], [-10, 2], [6, z1]];
+  for (const [i, [a, b]] of bands.entries()) box(`hall-roof${i}`, 'slab', x0, a, x1, b, 0.4, H - 0.4).mat = 'corrugated';
+  for (const x of [36, 48, 60, 72, 84, 96]) for (const z of [-35, -23, -11, 1, 13]) box(`hall-col${x}${z}`, 'column', x - 0.25, z - 0.25, x + 0.25, z + 0.25, H - 0.4);
+  // catwalks at 6 m (grating), with a hole in the north one to drop through
+  const cw = 6;
+  box('hall-walk-n1', 'slab', x0 + t / 2, z0 + t / 2, 56, z0 + t / 2 + 2, 0.15, cw - 0.15).mat = 'grate';
+  box('hall-walk-n2', 'slab', 58, z0 + t / 2, x1 - t / 2, z0 + t / 2 + 2, 0.15, cw - 0.15).mat = 'grate';
+  box('hall-walk-s', 'slab', x0 + t / 2, z1 - t / 2 - 2, x1 - t / 2, z1 - t / 2, 0.15, cw - 0.15).mat = 'grate';
+  box('hall-bridge', 'slab', 65, z0 + t / 2 + 2, 67, z1 - t / 2 - 2, 0.15, cw - 0.15).mat = 'grate';
+  // stairs up to the catwalks (20 steps of 0.3 m), beside them
+  steps('hall-stair-nw', 28, z0 + t / 2 + 2.6, 1, 0, 1.2, 20, 0.3, 0.3, 0, 0, 'grate');
+  steps('hall-stair-se', 104, z1 - t / 2 - 2.6, -1, 0, 1.2, 20, 0.3, 0.3, 0, 0, 'grate');
+}
+
+// ---- Fire escapes: the way up the tower block and the hotel (slow and in the open) ----------
+// Towers: south face z = -90, parapet opening centred at x = -85.4; 15 flights of 3 m.
+fireEscape('fire-towers', -89, -90, 1, 0, 0, 1, 45, 15);
+// Hotel: east face x = -36, parapet opening centred at z = 57.9; 11 flights of 2.73 m.
+fireEscape('fire-hotel', -36, 54.3, 0, 1, 1, 0, 30, 11);
+
+// ---- The culvert under the rail yard (企劃 六: a safe crossing for pistol players) -------------
+// Stairwells at both ends go down 4 m; the tunnel runs x -20..20 at z 36..40, roofed by ground slabs.
+export const HOLES: Hole[] = [
+  { x0: -24, z0: 36, x1: -20, z1: 40 },
+  { x0: 20, z0: 36, x1: 24, z1: 40 },
+];
+{
+  const D = 4;
+  box('tunnel-floor', 'slab', -24.4, 35.6, 24.4, 40.4, 0.4, -D - 0.4).mat = 'concrete';
+  box('tunnel-roof', 'slab', -20, 35.6, 20, 40.4, 0.6, -0.6).mat = 'concrete';
+  for (const [side, z0, z1] of [['n', 35.6, 36], ['s', 40, 40.4]] as const) {
+    box(`tunnel-wall-${side}`, 'wall', -24.4, z0, 24.4, z1, D - 0.6, -D).mat = 'concrete';
+    // rails along the open sides of both stairwells
+    box(`well-rail-w${side}`, 'wall', -24, z0, -20, z1, 1, 0).mat = 'rustmetal';
+    box(`well-rail-e${side}`, 'wall', 20, z0, 24, z1, 1, 0).mat = 'rustmetal';
+  }
+  // 12 steps of 1/3 m down from the ground to the tunnel floor; the top step is at the outer end
+  // (x = -24 and x = 24), so players walk in from the city and the factory side
+  steps('well-w', -20, 38, -1, 0, 4, 12, 1 / 3, 1 / 3, -D, -D, 'concrete');
+  steps('well-e', 20, 38, 1, 0, 4, 12, 1 / 3, 1 / 3, -D, -D, 'concrete');
+}
+
 // ---- Forest strip (south, z 104..120): flank route ----------------------------------------
 {
   const rand = rng(1208);
@@ -244,6 +421,64 @@ tree('fac-6', 54, 40, 1.1);
       tree(`forest-${row}-${x}`, x + jx, 107 + row * 5.5 + jz, 0.9 + rand() * 0.4);
     }
   }
+}
+
+// ---- Props (Poly Haven models, drawn with instancing) ---------------------------------------
+{
+  const rand = rng(28);
+  const Q = Math.PI / 2;
+  // barrels in groups: red ones (explosive in M4) and rusty ones
+  const barrels: [number, number][] = [
+    [-14, -28], [-15, 8], [4.5, -40], [-4.5, 12], [4.5, 58], [-4, 98], [30, -52], [62, -50], [110, -36], [104, 10],
+    [70, 30], [48, 64], [-104, -64], [-66, -63], [-42, 16], [-100, 46], [-28, 70], [16, -100],
+  ];
+  for (const [i, [x, z]] of barrels.entries()) {
+    prop(i % 3 === 0 ? 'barrel_03' : 'Barrel_01', x, z);
+    if (i % 2 === 0) prop(i % 3 === 1 ? 'barrel_03' : 'Barrel_01', x + 0.7, z + 0.2);
+  }
+  // crate stacks
+  const crates: [number, number, number][] = [
+    [-15, -50, 0], [15, -30, Q], [-4.5, -90, 0], [4.5, 20, Q], [-4.2, 64, 0], [40, -38, Q], [78, -30, 0], [96, 0, Q],
+    [44, 8, 0], [58, 52, Q], [-30, 40, 0], [-110, 12, Q], [-46, -66, 0], [-18, 98, Q],
+  ];
+  for (const [x, z, r] of crates) {
+    prop('wooden_crate_02', x, z, r);
+    prop('wooden_crate_01', x + 1.1, z + 0.3, rand() * Math.PI * 2);
+    if (rand() < 0.6) prop('cardboard_box_01', x - 0.9, z - 0.2, rand() * Math.PI * 2);
+    if (rand() < 0.5) prop('plastic_crate_01', x + 0.4, z - 0.9, rand() * Math.PI * 2);
+  }
+  // inside the hall: shelf rows, tool chests, cabinets (health packs go in cabinets in M4)
+  for (const z of [-30, -6, 8]) for (const x of [32, 34, 46, 48]) prop('steel_frame_shelves_01', x, z, Q);
+  for (const [x, z] of [[74, -40], [100, -40], [100, 14], [30, 14], [56, -20]] as const) prop('drawer_cabinet', x, z, 0);
+  for (const [x, z] of [[78, 10], [90, -8], [40, -40]] as const) prop('metal_tool_chest', x, z, 0);
+  // street furniture
+  for (const [x, z] of [[-90, -33], [-52, -33], [-30, -14], [-96, 12], [-16, -84], [60, 24], [86, 52], [20, -76]] as const) prop('utility_box_01', x, z, 0);
+  for (const [x, z, r] of [[-94, -16, 0], [-62, -33, 0], [-38, 16, Q], [-24, -66, Q], [-104, 72, 0], [74, 56, 0]] as const) prop('metal_trash_can', x, z, r);
+  // small clutter: tyres, gas bottles, pipes, plants (drawn only)
+  for (let i = 0; i < 24; i++) {
+    const x = -110 + rand() * 220;
+    const z = -110 + rand() * 210;
+    if (!fitsGround(x, z)) continue;
+    prop(['old_tyre', 'propane_tank', 'small_lpg_tank', 'old_tyre'][i % 4]!, x, z, rand() * Math.PI * 2);
+  }
+  for (const [x, z, r] of [[22, -60, 0], [22, -20, 0], [110, -70, Q], [110, -10, Q], [56, 28, 0], [86, 28, 0]] as const) {
+    prop('modular_industrial_pipes_01_1', x, z, r);
+    prop('modular_industrial_pipes_01_2', x + 0.6, z + 0.2, r);
+  }
+  for (let i = 0; i < 140; i++) {
+    // ferns and weeds in the parks, along the avenue and on the forest floor
+    const area = i % 4;
+    const x = area === 0 ? -92 + rand() * 30 : area === 1 ? -112 + rand() * 96 : -116 + rand() * 232;
+    const z = area === 0 ? 22 + rand() * 26 : area === 1 ? (rand() < 0.5 ? -33 : -14) + rand() * 2 : 105 + rand() * 13;
+    if (!fitsGround(x, z)) continue;
+    prop(rand() < 0.3 ? 'shrub_sorrel_01' : `fern_02_${Math.floor(rand() * 4)}`, x, z, rand() * Math.PI * 2, 0, 0.8 + rand() * 0.6);
+  }
+}
+
+/** Is this spot of ground clear of solid shapes (for scattering clutter)? */
+function fitsGround(x: number, z: number): boolean {
+  if (HOLES.some((h) => x > h.x0 - 1 && x < h.x1 + 1 && z > h.z0 - 1 && z < h.z1 + 1)) return false;
+  return !shapes.some((s) => !s.soft && (s.y ?? 0) <= 0.1 && (s.shape === 'box' ? Math.abs(x - s.x) < s.w / 2 + 0.6 && Math.abs(z - s.z) < s.d / 2 + 0.6 : Math.hypot(x - s.x, z - s.z) < s.r + 0.6));
 }
 
 // ---- Lookouts and parapets ----------------------------------------------------------------
@@ -330,23 +565,17 @@ export const LANDMARKS: Landmark[] = [
 
 export const TUNNELS: Tunnel[] = [
   {
-    name: '地下通道（地下室→涵洞→維修隧道）',
+    name: '涵洞（貨場地下，兩端樓梯）',
     depth: 4,
     points: [
-      [-104, 30],
-      [-16, 30],
-      [-16, 42],
-      [20, 42],
-      [20, 33],
-      [104, 33],
+      [-24, 38],
+      [24, 38],
     ],
   },
 ];
 
-// Ladders. The roof ones end at an opening of the parapet (pieces 4 m, openings 1.2 m).
+// Ladders (the tower block and the hotel have fire escapes instead).
 export const LADDERS: Ladder[] = [
-  { id: 'ladder-towers', x: -85.4, z: -90, nx: 0, nz: 1, width: 0.9, top: 45 },
-  { id: 'ladder-hotel', x: -36, z: 57.9, nx: 1, nz: 0, width: 0.9, top: 30 },
   { id: 'ladder-water', x: 0, z: -67, nx: 0, nz: 1, width: 0.9, top: 25 },
   { id: 'ladder-gantry', x: -13, z: -13.5, nx: -1, nz: 0, width: 0.9, top: 30 },
   { id: 'ladder-furnace', x: 75, z: -87, nx: -1, nz: 0, width: 0.9, top: 36 },
@@ -359,3 +588,9 @@ export const LADDERS: Ladder[] = [
 ];
 
 export const SHAPES: readonly Shape[] = shapes;
+export const PROPS: readonly Placement[] = placements;
+
+/** Is (x, z) over an opening in the ground? */
+export function inHole(x: number, z: number): boolean {
+  return HOLES.some((h) => x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1);
+}

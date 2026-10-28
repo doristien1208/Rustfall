@@ -2,7 +2,7 @@
 // spot), so this is a design aid for the viewer, not a rule the map has to pass.
 
 import { bottom, footprint, footprintContains, segmentHits, type Shape, type Vec3 } from './geom';
-import { MAP_HALF, SHAPES } from './layout';
+import { MAP_HALF, SHAPES, inHole } from './layout';
 
 /** Chest height of a standing player: the point a sniper has to see to take the shot. */
 export const TARGET_Y = 1.2;
@@ -47,7 +47,7 @@ export function groundCells(): Vec3[] {
   const cells: Vec3[] = [];
   for (let x = -MAP_HALF + CELL / 2; x < MAP_HALF; x += CELL) {
     for (let z = -MAP_HALF + CELL / 2; z < MAP_HALF; z += CELL) {
-      if (solid.some((s) => footprintContains(s, x, z))) continue;
+      if (inHole(x, z) || solid.some((s) => footprintContains(s, x, z))) continue;
       cells.push({ x, y: TARGET_Y, z });
     }
   }

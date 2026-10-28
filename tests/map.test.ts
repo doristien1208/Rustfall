@@ -42,7 +42,8 @@ describe('map layout', () => {
       const [ax0, az0, ax1, az1] = footprint(solid[i]!);
       for (let j = i + 1; j < solid.length; j++) {
         const [bx0, bz0, bx1, bz1] = footprint(solid[j]!);
-        const overlap = ax0 < bx1 && bx0 < ax1 && az0 < bz1 && bz0 < az1;
+        const e = 1e-6; // touching pieces (steps, wall corners) meet within rounding
+        const overlap = ax0 < bx1 - e && bx0 < ax1 - e && az0 < bz1 - e && bz0 < az1 - e;
         expect(overlap, `${solid[i]!.id} / ${solid[j]!.id}`).toBe(false);
       }
     }

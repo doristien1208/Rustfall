@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export interface ModelEntry {
   lods: string[];
@@ -38,8 +39,6 @@ export class Assets {
   private textures = new Map<string, Promise<THREE.Texture>>();
   private materials = new Map<string, THREE.MeshStandardMaterial>();
   private glbs = new Map<string, Promise<GLTF>>();
-  /** Bytes fetched so far (for the loading bar and the 60 MB budget, 企劃 十一). */
-  loaded = 0;
 
   constructor(renderer: THREE.WebGLRenderer) {
     this.ktx2.setTranscoderPath(new URL('res/basis/', BASE).href).detectSupport(renderer);
@@ -49,6 +48,13 @@ export class Assets {
 
   async init(): Promise<void> {
     this.manifest = (await (await fetch(new URL('res/manifest.json', BASE), { cache: 'no-cache' })).json()) as Manifest;
+  }
+
+  /** Bytes of res/ files fetched so far (Resource Timing), for the 60 MB first-load budget (企劃 十一). */
+  bytes(): number {
+    let n = 0;
+    for (const e of performance.getEntriesByType('resource') as PerformanceResourceTiming[]) if (e.name.includes('/res/')) n += e.encodedBodySize || e.transferSize || 0;
+    return n;
   }
 
   /** URL with the content hash, so a rebuilt file is never served stale. */
@@ -114,25 +120,27 @@ export class Assets {
     return g;
   }
 
-  /** One level of detail of a prop: its geometries merged per material, ready for instancing. */
-  async prop(id: string, lod = 0): Promise<{ geometry: THREE.BufferGeometry; material: THREE.Material }[]> {
+  /**
+   * One level of detail of a prop, ready for instancing: all its meshes in one geometry (node
+   * transforms baked in, one group per material) and the materials in group order.
+   */
+  async prop(id: string, lod = 0): Promise<{ geometry: THREE.BufferGeometry; materials: THREE.Material[] }> {
     const e = this.manifest.models[id];
     if (!e) throw new Error(`no model ${id}`);
     const g = await this.glb(e.lods[Math.min(lod, e.lods.length - 1)]!);
-    const parts: { geometry: THREE.BufferGeometry; material: THREE.Material }[] = [];
-    const waits: Promise<void>[] = [];
+    g.scene.updateMatrixWorld(true);
+    const byMat = new Map<string, THREE.BufferGeometry[]>();
     g.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      const srcMat = o.material as THREE.Material;
-      const files = e.materials[srcMat.name] ?? Object.values(e.materials)[0]!;
-      waits.push(
-        this.material(`model:${id}:${srcMat.name}`, files, { alpha: e.alpha }).then((material) => {
-          parts.push({ geometry: o.geometry as THREE.BufferGeometry, material });
-        }),
-      );
+      // positions are quantized: the node's scale and offset turn them back into metres
+      const geo = toFloat(o.geometry as THREE.BufferGeometry).applyMatrix4(o.matrixWorld);
+      const name = (o.material as THREE.Material).name;
+      byMat.set(name, [...(byMat.get(name) ?? []), geo]);
     });
-    await Promise.all(waits);
-    return parts;
+    const names = [...byMat.keys()];
+    const geometry = mergeGeometries(names.map((n) => mergeGeometries(byMat.get(n)!, false)!), true);
+    const materials = await Promise.all(names.map((n) => this.material(`model:${id}:${n}`, e.materials[n] ?? Object.values(e.materials)[0]!, { alpha: e.alpha })));
+    return { geometry, materials };
   }
 
   /** An animated asset (character or weapon) with its materials replaced by ours. */
@@ -155,4 +163,17 @@ export class Assets {
     await Promise.all(waits);
     return g;
   }
+}
+
+/** A copy of the geometry with every attribute as plain floats (quantized ones decoded). */
+function toFloat(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(src.attributes)) {
+    const n = a.itemSize;
+    const out = new Float32Array(a.count * n);
+    for (let i = 0; i < a.count; i++) for (let k = 0; k < n; k++) out[i * n + k] = a.getComponent(i, k);
+    g.setAttribute(name, new THREE.BufferAttribute(out, n));
+  }
+  if (src.index) g.setIndex(src.index.clone());
+  return g;
 }

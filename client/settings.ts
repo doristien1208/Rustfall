@@ -1,5 +1,7 @@
 // Player settings (企劃 九: comfort defaults), kept in this browser.
 
+import type { Quality } from './game/quality';
+
 export interface Settings {
   /** Mouse sensitivity multiplier. */
   sens: number;
@@ -13,10 +15,12 @@ export interface Settings {
   dropAnim: 'full' | 'simple';
   /** Sprinting widens the view (off by default: it can cause motion sickness). */
   sprintFov: boolean;
+  /** Graphics quality; 'auto' lowers the resolution, then shadows, on a slow GPU. */
+  quality: Quality;
 }
 
 const KEY = 'rustfall.settings';
-export const DEFAULTS: Settings = { sens: 1, scopeSens: 1, fov: 90, shake: 0.3, dropAnim: 'full', sprintFov: false };
+export const DEFAULTS: Settings = { sens: 1, scopeSens: 1, fov: 90, shake: 0.3, dropAnim: 'full', sprintFov: false, quality: 'auto' };
 
 export function loadSettings(): Settings {
   try {
@@ -28,6 +32,7 @@ export function loadSettings(): Settings {
     s.shake = clamp(s.shake, 0, 1);
     if (s.dropAnim !== 'simple') s.dropAnim = 'full';
     s.sprintFov = !!s.sprintFov;
+    if (!['auto', 'low', 'mid', 'high'].includes(s.quality)) s.quality = 'auto';
     return s;
   } catch {
     return { ...DEFAULTS };

@@ -3,8 +3,8 @@
 
 import { DT, MAX_PLAYERS, RULES, TICK_HZ, type WeaponId, type Zone } from '../constants';
 import type { Vec3 } from '../map/geom';
-import { MAP_HALF } from '../map/layout';
-import { fits, rayWorld } from './collide';
+import { MAP_HALF, inHole } from '../map/layout';
+import { fits, floorAt, rayWorld } from './collide';
 import { hitBody, type Body } from './hitbox';
 import { cloneMove, eyeOf, lookDir, newMoveState, stepMove, type MoveInput, type MoveState } from './move';
 import { angleBetween, canFire, damageOf, fire, newWeapons, spreadOf, startReload, switchTo, tickWeapons, type WeaponState } from './weapons';
@@ -173,13 +173,14 @@ export class Game {
     const lim = MAP_HALF - 2;
     x = Math.max(-lim, Math.min(lim, x));
     z = Math.max(-lim, Math.min(lim, z));
-    if (fits(x, z, 0, RULES.move.standHeight)) return { x, z };
+    const ok = (cx: number, cz: number) => fits(cx, cz, 0, RULES.move.standHeight) && !inHole(cx, cz) && floorAt(cx, cz, 0) === 0;
+    if (ok(x, z)) return { x, z };
     for (let r = 1; r < 60; r += 1) {
       for (let k = 0; k < 16; k++) {
         const a = (k / 16) * Math.PI * 2;
         const cx = x + Math.cos(a) * r;
         const cz = z + Math.sin(a) * r;
-        if (Math.abs(cx) < lim && Math.abs(cz) < lim && fits(cx, cz, 0, RULES.move.standHeight)) return { x: cx, z: cz };
+        if (Math.abs(cx) < lim && Math.abs(cz) < lim && ok(cx, cz)) return { x: cx, z: cz };
       }
     }
     return { x: 0, z: 40 };
