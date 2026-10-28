@@ -19,6 +19,7 @@ First-person web shooter for colleagues on the office LAN: one drop-in/drop-out 
 - `npm test`, `npm run typecheck`, `npm run build`
 
 ## Layout
+- `assets-src/` (gitignored, raw downloads; see CREDITS.md): `characters/bot-terrorist/` (B, computer enemies: `original/` Sketchfab FBX + textures, `mixamo/` the Mixamo export, `anims/` 12 Mixamo clips on B's own 66-bone skeleton: `hip`, `L_leg`…, rest pose is an A-pose), `characters/player-military1/` (C, players: same layout, standard `mixamorig:` 33-bone skeleton; its clips must be the ones downloaded with C selected), `models/` Poly Haven props, `textures/`, `hdri/`, `weapons/` (`sniper.glb`, `animated_pistol.glb`; `pistol/` is the superseded low-poly OGA pistol), `sounds/`
 - `shared/map/geom.ts` shapes (axis-aligned boxes, vertical cylinders) and segment tests; `shared/map/layout.ts` the map (metres, x east, z south, y up, centre at 0, ±120); `shared/map/analysis.ts` sight lines, ground cells, visible share
 - `client/main.ts` the M0 viewer (InstancedMesh per geometry, click-to-check sight heat map, standing views)
 - `shared/constants.ts` `VERSION`; bump it with `package.json` for each release
