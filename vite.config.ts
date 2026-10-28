@@ -14,6 +14,7 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, 'client/index.html'),
         viewer: resolve(import.meta.dirname, 'client/viewer.html'),
+        gallery: resolve(import.meta.dirname, 'client/gallery.html'),
       },
     },
   },

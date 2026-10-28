@@ -1,0 +1,1324 @@
+{
+ "materials": {
+  "concrete": {
+   "tile": 3,
+   "files": [
+    "res/tex/concrete_c.ktx2",
+    "res/tex/concrete_n.ktx2",
+    "res/tex/concrete_orm.ktx2"
+   ]
+  },
+  "asphalt": {
+   "tile": 4,
+   "files": [
+    "res/tex/asphalt_c.ktx2",
+    "res/tex/asphalt_n.ktx2",
+    "res/tex/asphalt_orm.ktx2"
+   ]
+  },
+  "brick": {
+   "tile": 2.5,
+   "files": [
+    "res/tex/brick_c.ktx2",
+    "res/tex/brick_n.ktx2",
+    "res/tex/brick_orm.ktx2"
+   ]
+  },
+  "plaster": {
+   "tile": 3,
+   "files": [
+    "res/tex/plaster_c.ktx2",
+    "res/tex/plaster_n.ktx2",
+    "res/tex/plaster_orm.ktx2"
+   ]
+  },
+  "gravel": {
+   "tile": 3,
+   "files": [
+    "res/tex/gravel_c.ktx2",
+    "res/tex/gravel_n.ktx2",
+    "res/tex/gravel_orm.ktx2"
+   ]
+  },
+  "grass": {
+   "tile": 4,
+   "files": [
+    "res/tex/grass_c.ktx2",
+    "res/tex/grass_n.ktx2",
+    "res/tex/grass_orm.ktx2"
+   ]
+  },
+  "corrugated": {
+   "tile": 2,
+   "files": [
+    "res/tex/corrugated_c.ktx2",
+    "res/tex/corrugated_n.ktx2",
+    "res/tex/corrugated_orm.ktx2"
+   ]
+  },
+  "rustmetal": {
+   "tile": 2,
+   "files": [
+    "res/tex/rustmetal_c.ktx2",
+    "res/tex/rustmetal_n.ktx2",
+    "res/tex/rustmetal_orm.ktx2"
+   ]
+  },
+  "planks": {
+   "tile": 2,
+   "files": [
+    "res/tex/planks_c.ktx2",
+    "res/tex/planks_n.ktx2",
+    "res/tex/planks_orm.ktx2"
+   ]
+  },
+  "grate": {
+   "tile": 1,
+   "files": [
+    "res/tex/grate_c.ktx2",
+    "res/tex/grate_n.ktx2",
+    "res/tex/grate_orm.ktx2"
+   ]
+  },
+  "tiles": {
+   "tile": 2,
+   "files": [
+    "res/tex/tiles_c.ktx2",
+    "res/tex/tiles_n.ktx2",
+    "res/tex/tiles_orm.ktx2"
+   ]
+  }
+ },
+ "models": {
+  "Barrel_01": {
+   "lods": [
+    "res/models/Barrel_01.lod0.glb",
+    "res/models/Barrel_01.lod1.glb",
+    "res/models/Barrel_01.lod2.glb"
+   ],
+   "tris": [
+    2682,
+    1072,
+    346
+   ],
+   "materials": {
+    "Barrel_01": [
+     "res/models/tex/Barrel_01_Barrel_01_c.ktx2",
+     "res/models/tex/Barrel_01_Barrel_01_n.ktx2",
+     "res/models/tex/Barrel_01_Barrel_01_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.282,
+     0,
+     -0.282
+    ],
+    "max": [
+     0.282,
+     0.88,
+     0.282
+    ]
+   },
+   "alpha": false
+  },
+  "barrel_03": {
+   "lods": [
+    "res/models/barrel_03.lod0.glb",
+    "res/models/barrel_03.lod1.glb",
+    "res/models/barrel_03.lod2.glb"
+   ],
+   "tris": [
+    1473,
+    716,
+    226
+   ],
+   "materials": {
+    "barrel_03": [
+     "res/models/tex/barrel_03_barrel_03_c.ktx2",
+     "res/models/tex/barrel_03_barrel_03_n.ktx2",
+     "res/models/tex/barrel_03_barrel_03_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.317,
+     0,
+     -0.319
+    ],
+    "max": [
+     0.317,
+     0.93,
+     0.319
+    ]
+   },
+   "alpha": false
+  },
+  "propane_tank": {
+   "lods": [
+    "res/models/propane_tank.lod0.glb",
+    "res/models/propane_tank.lod1.glb",
+    "res/models/propane_tank.lod2.glb"
+   ],
+   "tris": [
+    5238,
+    2094,
+    771
+   ],
+   "materials": {
+    "propane_tank": [
+     "res/models/tex/propane_tank_propane_tank_c.ktx2",
+     "res/models/tex/propane_tank_propane_tank_n.ktx2",
+     "res/models/tex/propane_tank_propane_tank_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.169,
+     0,
+     -0.169
+    ],
+    "max": [
+     0.169,
+     0.554,
+     0.169
+    ]
+   },
+   "alpha": false
+  },
+  "small_lpg_tank": {
+   "lods": [
+    "res/models/small_lpg_tank.lod0.glb",
+    "res/models/small_lpg_tank.lod1.glb",
+    "res/models/small_lpg_tank.lod2.glb"
+   ],
+   "tris": [
+    15042,
+    6016,
+    1804
+   ],
+   "materials": {
+    "small_lpg_tank": [
+     "res/models/tex/small_lpg_tank_small_lpg_tank_c.ktx2",
+     "res/models/tex/small_lpg_tank_small_lpg_tank_n.ktx2",
+     "res/models/tex/small_lpg_tank_small_lpg_tank_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.205,
+     0,
+     -0.204
+    ],
+    "max": [
+     0.205,
+     0.642,
+     0.205
+    ]
+   },
+   "alpha": false
+  },
+  "wooden_crate_01": {
+   "lods": [
+    "res/models/wooden_crate_01.lod0.glb",
+    "res/models/wooden_crate_01.lod1.glb",
+    "res/models/wooden_crate_01.lod2.glb"
+   ],
+   "tris": [
+    6576,
+    2630,
+    788
+   ],
+   "materials": {
+    "wooden_crate_01": [
+     "res/models/tex/wooden_crate_01_wooden_crate_01_c.ktx2",
+     "res/models/tex/wooden_crate_01_wooden_crate_01_n.ktx2",
+     "res/models/tex/wooden_crate_01_wooden_crate_01_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.413,
+     0,
+     -0.205
+    ],
+    "max": [
+     0.413,
+     0.35,
+     0.204
+    ]
+   },
+   "alpha": false
+  },
+  "wooden_crate_02": {
+   "lods": [
+    "res/models/wooden_crate_02.lod0.glb",
+    "res/models/wooden_crate_02.lod1.glb",
+    "res/models/wooden_crate_02.lod2.glb"
+   ],
+   "tris": [
+    5176,
+    2070,
+    620
+   ],
+   "materials": {
+    "wooden_crate_02": [
+     "res/models/tex/wooden_crate_02_wooden_crate_02_c.ktx2",
+     "res/models/tex/wooden_crate_02_wooden_crate_02_n.ktx2",
+     "res/models/tex/wooden_crate_02_wooden_crate_02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.265,
+     0,
+     -0.583
+    ],
+    "max": [
+     0.265,
+     0.464,
+     0.583
+    ]
+   },
+   "alpha": false
+  },
+  "cardboard_box_01": {
+   "lods": [
+    "res/models/cardboard_box_01.lod0.glb",
+    "res/models/cardboard_box_01.lod1.glb",
+    "res/models/cardboard_box_01.lod2.glb"
+   ],
+   "tris": [
+    16952,
+    6780,
+    2034
+   ],
+   "materials": {
+    "cardboard_box_01": [
+     "res/models/tex/cardboard_box_01_cardboard_box_01_c.ktx2",
+     "res/models/tex/cardboard_box_01_cardboard_box_01_n.ktx2",
+     "res/models/tex/cardboard_box_01_cardboard_box_01_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.194,
+     0,
+     -0.258
+    ],
+    "max": [
+     0.194,
+     0.342,
+     0.258
+    ]
+   },
+   "alpha": false
+  },
+  "plastic_crate_01": {
+   "lods": [
+    "res/models/plastic_crate_01.lod0.glb",
+    "res/models/plastic_crate_01.lod1.glb",
+    "res/models/plastic_crate_01.lod2.glb"
+   ],
+   "tris": [
+    18320,
+    10350,
+    10270
+   ],
+   "materials": {
+    "plastic_crate_01": [
+     "res/models/tex/plastic_crate_01_plastic_crate_01_c.ktx2",
+     "res/models/tex/plastic_crate_01_plastic_crate_01_n.ktx2",
+     "res/models/tex/plastic_crate_01_plastic_crate_01_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.149,
+     0,
+     -0.204
+    ],
+    "max": [
+     0.149,
+     0.264,
+     0.204
+    ]
+   },
+   "alpha": false
+  },
+  "drawer_cabinet": {
+   "lods": [
+    "res/models/drawer_cabinet.lod0.glb",
+    "res/models/drawer_cabinet.lod1.glb",
+    "res/models/drawer_cabinet.lod2.glb"
+   ],
+   "tris": [
+    26406,
+    10561,
+    4506
+   ],
+   "materials": {
+    "drawer_cabinet": [
+     "res/models/tex/drawer_cabinet_drawer_cabinet_c.ktx2",
+     "res/models/tex/drawer_cabinet_drawer_cabinet_n.ktx2",
+     "res/models/tex/drawer_cabinet_drawer_cabinet_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.571,
+     0,
+     -0.244
+    ],
+    "max": [
+     0.571,
+     1.881,
+     0.244
+    ]
+   },
+   "alpha": false
+  },
+  "metal_tool_chest": {
+   "lods": [
+    "res/models/metal_tool_chest.lod0.glb",
+    "res/models/metal_tool_chest.lod1.glb",
+    "res/models/metal_tool_chest.lod2.glb"
+   ],
+   "tris": [
+    13360,
+    5343,
+    2290
+   ],
+   "materials": {
+    "metal_tool_chest": [
+     "res/models/tex/metal_tool_chest_metal_tool_chest_c.ktx2",
+     "res/models/tex/metal_tool_chest_metal_tool_chest_n.ktx2",
+     "res/models/tex/metal_tool_chest_metal_tool_chest_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.343,
+     0,
+     -0.204
+    ],
+    "max": [
+     0.342,
+     0.652,
+     0.203
+    ]
+   },
+   "alpha": false
+  },
+  "steel_frame_shelves_01": {
+   "lods": [
+    "res/models/steel_frame_shelves_01.lod0.glb",
+    "res/models/steel_frame_shelves_01.lod1.glb",
+    "res/models/steel_frame_shelves_01.lod2.glb"
+   ],
+   "tris": [
+    4348,
+    1738,
+    524
+   ],
+   "materials": {
+    "steel_frame_shelves_01": [
+     "res/models/tex/steel_frame_shelves_01_steel_frame_shelves_01_c.ktx2",
+     "res/models/tex/steel_frame_shelves_01_steel_frame_shelves_01_n.ktx2",
+     "res/models/tex/steel_frame_shelves_01_steel_frame_shelves_01_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.631,
+     0,
+     -0.289
+    ],
+    "max": [
+     0.631,
+     2.461,
+     0.289
+    ]
+   },
+   "alpha": false
+  },
+  "covered_car": {
+   "lods": [
+    "res/models/covered_car.lod0.glb",
+    "res/models/covered_car.lod1.glb",
+    "res/models/covered_car.lod2.glb"
+   ],
+   "tris": [
+    12592,
+    5036,
+    1662
+   ],
+   "materials": {
+    "covered_car": [
+     "res/models/tex/covered_car_covered_car_c.ktx2",
+     "res/models/tex/covered_car_covered_car_n.ktx2",
+     "res/models/tex/covered_car_covered_car_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.894,
+     0,
+     -2.19
+    ],
+    "max": [
+     0.895,
+     1.411,
+     2.19
+    ]
+   },
+   "alpha": false
+  },
+  "old_tyre": {
+   "lods": [
+    "res/models/old_tyre.lod0.glb",
+    "res/models/old_tyre.lod1.glb",
+    "res/models/old_tyre.lod2.glb"
+   ],
+   "tris": [
+    2880,
+    1152,
+    344
+   ],
+   "materials": {
+    "old_tyre": [
+     "res/models/tex/old_tyre_old_tyre_c.ktx2",
+     "res/models/tex/old_tyre_old_tyre_n.ktx2",
+     "res/models/tex/old_tyre_old_tyre_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.3,
+     0,
+     -0.082
+    ],
+    "max": [
+     0.3,
+     0.6,
+     0.083
+    ]
+   },
+   "alpha": false
+  },
+  "utility_box_01": {
+   "lods": [
+    "res/models/utility_box_01.lod0.glb",
+    "res/models/utility_box_01.lod1.glb",
+    "res/models/utility_box_01.lod2.glb"
+   ],
+   "tris": [
+    4404,
+    1761,
+    527
+   ],
+   "materials": {
+    "utility_box_01": [
+     "res/models/tex/utility_box_01_utility_box_01_c.ktx2",
+     "res/models/tex/utility_box_01_utility_box_01_n.ktx2",
+     "res/models/tex/utility_box_01_utility_box_01_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.26,
+     0,
+     -0.216
+    ],
+    "max": [
+     0.26,
+     1.12,
+     0.216
+    ]
+   },
+   "alpha": false
+  },
+  "metal_trash_can": {
+   "lods": [
+    "res/models/metal_trash_can.lod0.glb",
+    "res/models/metal_trash_can.lod1.glb",
+    "res/models/metal_trash_can.lod2.glb"
+   ],
+   "tris": [
+    13960,
+    5581,
+    1662
+   ],
+   "materials": {
+    "metal_trash_can": [
+     "res/models/tex/metal_trash_can_metal_trash_can_c.ktx2",
+     "res/models/tex/metal_trash_can_metal_trash_can_n.ktx2",
+     "res/models/tex/metal_trash_can_metal_trash_can_orm.ktx2"
+    ],
+    "metal_trash_can_rust": [
+     "res/models/tex/metal_trash_can_metal_trash_can_rust_c.ktx2",
+     "res/models/tex/metal_trash_can_metal_trash_can_rust_n.ktx2",
+     "res/models/tex/metal_trash_can_metal_trash_can_rust_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.889,
+     0,
+     -0.278
+    ],
+    "max": [
+     0.889,
+     0.906,
+     0.278
+    ]
+   },
+   "alpha": false
+  },
+  "modular_industrial_pipes_01_0": {
+   "lods": [
+    "res/models/modular_industrial_pipes_01_0.lod0.glb",
+    "res/models/modular_industrial_pipes_01_0.lod1.glb",
+    "res/models/modular_industrial_pipes_01_0.lod2.glb"
+   ],
+   "tris": [
+    600,
+    504,
+    366
+   ],
+   "materials": {
+    "modular_industrial_pipes_01_group01": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_orm.ktx2"
+    ],
+    "modular_industrial_pipes_01_group02": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.104,
+     0,
+     -0.103
+    ],
+    "max": [
+     0.104,
+     0.86,
+     0.103
+    ]
+   },
+   "alpha": false
+  },
+  "modular_industrial_pipes_01_1": {
+   "lods": [
+    "res/models/modular_industrial_pipes_01_1.lod0.glb",
+    "res/models/modular_industrial_pipes_01_1.lod1.glb",
+    "res/models/modular_industrial_pipes_01_1.lod2.glb"
+   ],
+   "tris": [
+    648,
+    396,
+    318
+   ],
+   "materials": {
+    "modular_industrial_pipes_01_group01": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_orm.ktx2"
+    ],
+    "modular_industrial_pipes_01_group02": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.104,
+     0,
+     -0.103
+    ],
+    "max": [
+     0.104,
+     1.954,
+     0.103
+    ]
+   },
+   "alpha": false
+  },
+  "modular_industrial_pipes_01_2": {
+   "lods": [
+    "res/models/modular_industrial_pipes_01_2.lod0.glb",
+    "res/models/modular_industrial_pipes_01_2.lod1.glb",
+    "res/models/modular_industrial_pipes_01_2.lod2.glb"
+   ],
+   "tris": [
+    984,
+    510,
+    364
+   ],
+   "materials": {
+    "modular_industrial_pipes_01_group01": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_orm.ktx2"
+    ],
+    "modular_industrial_pipes_01_group02": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.299,
+     0,
+     -0.103
+    ],
+    "max": [
+     0.299,
+     1.314,
+     0.103
+    ]
+   },
+   "alpha": false
+  },
+  "modular_industrial_pipes_01_3": {
+   "lods": [
+    "res/models/modular_industrial_pipes_01_3.lod0.glb",
+    "res/models/modular_industrial_pipes_01_3.lod1.glb",
+    "res/models/modular_industrial_pipes_01_3.lod2.glb"
+   ],
+   "tris": [
+    984,
+    718,
+    428
+   ],
+   "materials": {
+    "modular_industrial_pipes_01_group01": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_orm.ktx2"
+    ],
+    "modular_industrial_pipes_01_group02": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.299,
+     0,
+     -0.103
+    ],
+    "max": [
+     0.299,
+     0.432,
+     0.103
+    ]
+   },
+   "alpha": false
+  },
+  "modular_industrial_pipes_01_4": {
+   "lods": [
+    "res/models/modular_industrial_pipes_01_4.lod0.glb",
+    "res/models/modular_industrial_pipes_01_4.lod1.glb",
+    "res/models/modular_industrial_pipes_01_4.lod2.glb"
+   ],
+   "tris": [
+    1088,
+    916,
+    650
+   ],
+   "materials": {
+    "modular_industrial_pipes_01_group01": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_orm.ktx2"
+    ],
+    "modular_industrial_pipes_01_group02": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.154,
+     0,
+     -0.103
+    ],
+    "max": [
+     0.155,
+     0.358,
+     0.103
+    ]
+   },
+   "alpha": false
+  },
+  "modular_industrial_pipes_01_5": {
+   "lods": [
+    "res/models/modular_industrial_pipes_01_5.lod0.glb",
+    "res/models/modular_industrial_pipes_01_5.lod1.glb",
+    "res/models/modular_industrial_pipes_01_5.lod2.glb"
+   ],
+   "tris": [
+    1408,
+    1146,
+    804
+   ],
+   "materials": {
+    "modular_industrial_pipes_01_group01": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_orm.ktx2"
+    ],
+    "modular_industrial_pipes_01_group02": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.178,
+     0,
+     -0.103
+    ],
+    "max": [
+     0.178,
+     0.411,
+     0.103
+    ]
+   },
+   "alpha": false
+  },
+  "modular_industrial_pipes_01_6": {
+   "lods": [
+    "res/models/modular_industrial_pipes_01_6.lod0.glb",
+    "res/models/modular_industrial_pipes_01_6.lod1.glb",
+    "res/models/modular_industrial_pipes_01_6.lod2.glb"
+   ],
+   "tris": [
+    5788,
+    2431,
+    1642
+   ],
+   "materials": {
+    "modular_industrial_pipes_01_group01": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_orm.ktx2"
+    ],
+    "modular_industrial_pipes_01_group02": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.133,
+     0,
+     -0.154
+    ],
+    "max": [
+     0.133,
+     0.379,
+     0.154
+    ]
+   },
+   "alpha": false
+  },
+  "modular_industrial_pipes_01_7": {
+   "lods": [
+    "res/models/modular_industrial_pipes_01_7.lod0.glb",
+    "res/models/modular_industrial_pipes_01_7.lod1.glb",
+    "res/models/modular_industrial_pipes_01_7.lod2.glb"
+   ],
+   "tris": [
+    840,
+    648,
+    404
+   ],
+   "materials": {
+    "modular_industrial_pipes_01_group01": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_orm.ktx2"
+    ],
+    "modular_industrial_pipes_01_group02": [
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_c.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_n.ktx2",
+     "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.212,
+     0,
+     -0.103
+    ],
+    "max": [
+     0.212,
+     0.444,
+     0.103
+    ]
+   },
+   "alpha": false
+  },
+  "shrub_sorrel_01": {
+   "lods": [
+    "res/models/shrub_sorrel_01.lod0.glb",
+    "res/models/shrub_sorrel_01.lod1.glb",
+    "res/models/shrub_sorrel_01.lod2.glb"
+   ],
+   "tris": [
+    3319,
+    1326,
+    398
+   ],
+   "materials": {
+    "shrub_sorrel_01": [
+     "res/models/tex/shrub_sorrel_01_shrub_sorrel_01_c.ktx2",
+     "res/models/tex/shrub_sorrel_01_shrub_sorrel_01_n.ktx2",
+     "res/models/tex/shrub_sorrel_01_shrub_sorrel_01_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -1.408,
+     0,
+     -0.586
+    ],
+    "max": [
+     1.409,
+     0.464,
+     0.586
+    ]
+   },
+   "alpha": true
+  },
+  "fern_02_0": {
+   "lods": [
+    "res/models/fern_02_0.lod0.glb",
+    "res/models/fern_02_0.lod1.glb",
+    "res/models/fern_02_0.lod2.glb"
+   ],
+   "tris": [
+    2384,
+    952,
+    286
+   ],
+   "materials": {
+    "fern_02": [
+     "res/models/tex/fern_02_fern_02_c.ktx2",
+     "res/models/tex/fern_02_fern_02_n.ktx2",
+     "res/models/tex/fern_02_fern_02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.495,
+     0,
+     -0.447
+    ],
+    "max": [
+     0.495,
+     0.428,
+     0.447
+    ]
+   },
+   "alpha": true
+  },
+  "fern_02_1": {
+   "lods": [
+    "res/models/fern_02_1.lod0.glb",
+    "res/models/fern_02_1.lod1.glb",
+    "res/models/fern_02_1.lod2.glb"
+   ],
+   "tris": [
+    2248,
+    899,
+    269
+   ],
+   "materials": {
+    "fern_02": [
+     "res/models/tex/fern_02_fern_02_c.ktx2",
+     "res/models/tex/fern_02_fern_02_n.ktx2",
+     "res/models/tex/fern_02_fern_02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.437,
+     0,
+     -0.383
+    ],
+    "max": [
+     0.437,
+     0.349,
+     0.382
+    ]
+   },
+   "alpha": true
+  },
+  "fern_02_2": {
+   "lods": [
+    "res/models/fern_02_2.lod0.glb",
+    "res/models/fern_02_2.lod1.glb",
+    "res/models/fern_02_2.lod2.glb"
+   ],
+   "tris": [
+    784,
+    312,
+    93
+   ],
+   "materials": {
+    "fern_02": [
+     "res/models/tex/fern_02_fern_02_c.ktx2",
+     "res/models/tex/fern_02_fern_02_n.ktx2",
+     "res/models/tex/fern_02_fern_02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.276,
+     0,
+     -0.307
+    ],
+    "max": [
+     0.276,
+     0.287,
+     0.307
+    ]
+   },
+   "alpha": true
+  },
+  "fern_02_3": {
+   "lods": [
+    "res/models/fern_02_3.lod0.glb",
+    "res/models/fern_02_3.lod1.glb",
+    "res/models/fern_02_3.lod2.glb"
+   ],
+   "tris": [
+    816,
+    341,
+    97
+   ],
+   "materials": {
+    "fern_02": [
+     "res/models/tex/fern_02_fern_02_c.ktx2",
+     "res/models/tex/fern_02_fern_02_n.ktx2",
+     "res/models/tex/fern_02_fern_02_orm.ktx2"
+    ]
+   },
+   "bounds": {
+    "min": [
+     -0.286,
+     0,
+     -0.297
+    ],
+    "max": [
+     0.287,
+     0.214,
+     0.297
+    ]
+   },
+   "alpha": true
+  }
+ },
+ "characters": {
+  "player-military1": {
+   "glb": "res/chars/player-military1.glb",
+   "materials": {
+    "PackedMaterial0mat": [
+     "res/tex/player-military1_PackedMaterial0mat_c.ktx2",
+     "res/tex/player-military1_PackedMaterial0mat_n.ktx2",
+     "res/tex/player-military1_PackedMaterial0mat_orm.ktx2"
+    ]
+   },
+   "clips": [
+    "crouch_walk",
+    "death",
+    "falling_idle",
+    "hit_reaction",
+    "pistol_fire",
+    "pistol_idle",
+    "pistol_idle_long",
+    "pistol_walk",
+    "rifle_fire",
+    "rifle_idle",
+    "rifle_reload",
+    "rifle_run",
+    "rifle_walk"
+   ]
+  },
+  "bot-terrorist": {
+   "glb": "res/chars/bot-terrorist.glb",
+   "materials": {
+    "thug1": [
+     "res/tex/bot-terrorist_thug1_c.ktx2",
+     "res/tex/bot-terrorist_thug1_n.ktx2",
+     "res/tex/bot-terrorist_thug1_orm.ktx2"
+    ],
+    "pistol3rd": [
+     "res/tex/bot-terrorist_pistol3rd_c.ktx2",
+     "res/tex/bot-terrorist_pistol3rd_n.ktx2",
+     "res/tex/bot-terrorist_pistol3rd_orm.ktx2"
+    ]
+   },
+   "clips": [
+    "crouch_walk",
+    "death",
+    "falling_idle",
+    "hit_reaction",
+    "pistol_fire",
+    "pistol_idle",
+    "pistol_walk",
+    "rifle_fire",
+    "rifle_idle",
+    "rifle_reload",
+    "rifle_run",
+    "rifle_walk"
+   ]
+  }
+ },
+ "weapons": {
+  "sniper": {
+   "glb": "res/weapons/sniper.glb",
+   "materials": {
+    "sniper": [
+     "res/tex/weapon_sniper_sniper_c.ktx2",
+     "res/tex/weapon_sniper_sniper_n.ktx2",
+     "res/tex/weapon_sniper_sniper_orm.ktx2"
+    ]
+   },
+   "clips": []
+  },
+  "pistol": {
+   "glb": "res/weapons/pistol.glb",
+   "materials": {
+    "talon": [
+     "res/tex/weapon_pistol_talon_c.ktx2",
+     "res/tex/weapon_pistol_talon_n.ktx2",
+     "res/tex/weapon_pistol_talon_orm.ktx2"
+    ],
+    "arms": [
+     "res/tex/weapon_pistol_arms_c.ktx2",
+     "res/tex/weapon_pistol_arms_n.ktx2",
+     "res/tex/weapon_pistol_arms_orm.ktx2"
+    ]
+   },
+   "clips": [
+    "allanims"
+   ]
+  }
+ },
+ "files": {
+  "res/tex/concrete_c.ktx2": "8158c0778a",
+  "res/tex/concrete_n.ktx2": "4bb53eaef6",
+  "res/tex/concrete_orm.ktx2": "b6eb3146bd",
+  "res/tex/asphalt_c.ktx2": "2307ec8c73",
+  "res/tex/asphalt_n.ktx2": "5904b28db7",
+  "res/tex/asphalt_orm.ktx2": "60c1da0d78",
+  "res/tex/brick_c.ktx2": "0d834ee04b",
+  "res/tex/brick_n.ktx2": "3b0258b9e0",
+  "res/tex/brick_orm.ktx2": "ce73dfedb0",
+  "res/tex/plaster_c.ktx2": "91e2ca6c45",
+  "res/tex/plaster_n.ktx2": "34200f8013",
+  "res/tex/plaster_orm.ktx2": "24ba27e2b5",
+  "res/tex/gravel_c.ktx2": "ab03df6faf",
+  "res/tex/gravel_n.ktx2": "472aa32369",
+  "res/tex/gravel_orm.ktx2": "f2a156eb36",
+  "res/tex/grass_c.ktx2": "bf8f113d46",
+  "res/tex/grass_n.ktx2": "f835973f66",
+  "res/tex/grass_orm.ktx2": "e036d23075",
+  "res/tex/corrugated_c.ktx2": "457557dab1",
+  "res/tex/corrugated_n.ktx2": "4708ddaf73",
+  "res/tex/corrugated_orm.ktx2": "e3d5932f0f",
+  "res/tex/rustmetal_c.ktx2": "d207056db7",
+  "res/tex/rustmetal_n.ktx2": "e2c60fa9b1",
+  "res/tex/rustmetal_orm.ktx2": "2db3d52df9",
+  "res/tex/planks_c.ktx2": "551355440f",
+  "res/tex/planks_n.ktx2": "d6d3220704",
+  "res/tex/planks_orm.ktx2": "711a2e797e",
+  "res/tex/grate_c.ktx2": "4528e6963f",
+  "res/tex/grate_n.ktx2": "1702eb400f",
+  "res/tex/grate_orm.ktx2": "e0787983c8",
+  "res/tex/tiles_c.ktx2": "8f4db6c832",
+  "res/tex/tiles_n.ktx2": "6ed813b7f0",
+  "res/tex/tiles_orm.ktx2": "a379c97f81",
+  "res/models/tex/Barrel_01_Barrel_01_c.ktx2": "027b9c0744",
+  "res/models/tex/Barrel_01_Barrel_01_n.ktx2": "5ae2856183",
+  "res/models/tex/Barrel_01_Barrel_01_orm.ktx2": "7d2f13b96c",
+  "res/models/Barrel_01.lod0.glb": "7cd6328d83",
+  "res/models/Barrel_01.lod1.glb": "f60a7c40e5",
+  "res/models/Barrel_01.lod2.glb": "9732f42aef",
+  "res/models/tex/barrel_03_barrel_03_c.ktx2": "a34a95a1a8",
+  "res/models/tex/barrel_03_barrel_03_n.ktx2": "9abf01cce2",
+  "res/models/tex/barrel_03_barrel_03_orm.ktx2": "e8ff39923b",
+  "res/models/barrel_03.lod0.glb": "9df8773a3a",
+  "res/models/barrel_03.lod1.glb": "e066a002dc",
+  "res/models/barrel_03.lod2.glb": "c291d650bd",
+  "res/models/tex/propane_tank_propane_tank_c.ktx2": "6249e02b29",
+  "res/models/tex/propane_tank_propane_tank_n.ktx2": "6d75845f02",
+  "res/models/tex/propane_tank_propane_tank_orm.ktx2": "d2f64b41f1",
+  "res/models/propane_tank.lod0.glb": "59675927a3",
+  "res/models/propane_tank.lod1.glb": "59bdc78b4a",
+  "res/models/propane_tank.lod2.glb": "d84f8e8767",
+  "res/models/tex/small_lpg_tank_small_lpg_tank_c.ktx2": "d030287036",
+  "res/models/tex/small_lpg_tank_small_lpg_tank_n.ktx2": "140c1e1686",
+  "res/models/tex/small_lpg_tank_small_lpg_tank_orm.ktx2": "a27610b456",
+  "res/models/small_lpg_tank.lod0.glb": "9d03a6a3ef",
+  "res/models/small_lpg_tank.lod1.glb": "6ebda2d93b",
+  "res/models/small_lpg_tank.lod2.glb": "90fa047874",
+  "res/models/tex/wooden_crate_01_wooden_crate_01_c.ktx2": "2e4300cede",
+  "res/models/tex/wooden_crate_01_wooden_crate_01_n.ktx2": "3f5effa3f0",
+  "res/models/tex/wooden_crate_01_wooden_crate_01_orm.ktx2": "d2b4dee5fa",
+  "res/models/wooden_crate_01.lod0.glb": "a97373dad8",
+  "res/models/wooden_crate_01.lod1.glb": "7cbfa75e7b",
+  "res/models/wooden_crate_01.lod2.glb": "f7ec02bbfe",
+  "res/models/tex/wooden_crate_02_wooden_crate_02_c.ktx2": "1ecbe29332",
+  "res/models/tex/wooden_crate_02_wooden_crate_02_n.ktx2": "3a3a82e23a",
+  "res/models/tex/wooden_crate_02_wooden_crate_02_orm.ktx2": "4fec459787",
+  "res/models/wooden_crate_02.lod0.glb": "3a9bcbbc1d",
+  "res/models/wooden_crate_02.lod1.glb": "9381863f63",
+  "res/models/wooden_crate_02.lod2.glb": "3fe55b5687",
+  "res/models/tex/cardboard_box_01_cardboard_box_01_c.ktx2": "cce39629cf",
+  "res/models/tex/cardboard_box_01_cardboard_box_01_n.ktx2": "b9e493f642",
+  "res/models/tex/cardboard_box_01_cardboard_box_01_orm.ktx2": "580d55ce21",
+  "res/models/cardboard_box_01.lod0.glb": "a6f0b4f2c2",
+  "res/models/cardboard_box_01.lod1.glb": "0956f8d483",
+  "res/models/cardboard_box_01.lod2.glb": "9bc1023053",
+  "res/models/tex/plastic_crate_01_plastic_crate_01_c.ktx2": "cd4a42f4ef",
+  "res/models/tex/plastic_crate_01_plastic_crate_01_n.ktx2": "7263d438b9",
+  "res/models/tex/plastic_crate_01_plastic_crate_01_orm.ktx2": "a3f380d775",
+  "res/models/plastic_crate_01.lod0.glb": "904d022054",
+  "res/models/plastic_crate_01.lod1.glb": "008ac5fd50",
+  "res/models/plastic_crate_01.lod2.glb": "4374f16789",
+  "res/models/tex/drawer_cabinet_drawer_cabinet_c.ktx2": "0028699668",
+  "res/models/tex/drawer_cabinet_drawer_cabinet_n.ktx2": "1151e64298",
+  "res/models/tex/drawer_cabinet_drawer_cabinet_orm.ktx2": "c6eb91ac40",
+  "res/models/drawer_cabinet.lod0.glb": "98399ae9d3",
+  "res/models/drawer_cabinet.lod1.glb": "1250b7a54e",
+  "res/models/drawer_cabinet.lod2.glb": "3ca82fbef3",
+  "res/models/tex/metal_tool_chest_metal_tool_chest_c.ktx2": "2469dc3a3c",
+  "res/models/tex/metal_tool_chest_metal_tool_chest_n.ktx2": "39cbdb6b99",
+  "res/models/tex/metal_tool_chest_metal_tool_chest_orm.ktx2": "3820ade46d",
+  "res/models/metal_tool_chest.lod0.glb": "62f5bce89b",
+  "res/models/metal_tool_chest.lod1.glb": "2dcc89408d",
+  "res/models/metal_tool_chest.lod2.glb": "2604dcba14",
+  "res/models/tex/steel_frame_shelves_01_steel_frame_shelves_01_c.ktx2": "a72004187f",
+  "res/models/tex/steel_frame_shelves_01_steel_frame_shelves_01_n.ktx2": "4cab563e4e",
+  "res/models/tex/steel_frame_shelves_01_steel_frame_shelves_01_orm.ktx2": "b1fc165092",
+  "res/models/steel_frame_shelves_01.lod0.glb": "38c0060ace",
+  "res/models/steel_frame_shelves_01.lod1.glb": "3742ccc3b0",
+  "res/models/steel_frame_shelves_01.lod2.glb": "f1e8eb54c4",
+  "res/models/tex/covered_car_covered_car_c.ktx2": "dbdcfba453",
+  "res/models/tex/covered_car_covered_car_n.ktx2": "144ae2543a",
+  "res/models/tex/covered_car_covered_car_orm.ktx2": "6c8e34133b",
+  "res/models/covered_car.lod0.glb": "a2b70f5761",
+  "res/models/covered_car.lod1.glb": "ce8ebb2414",
+  "res/models/covered_car.lod2.glb": "101398b7b5",
+  "res/models/tex/old_tyre_old_tyre_c.ktx2": "11c999b978",
+  "res/models/tex/old_tyre_old_tyre_n.ktx2": "e0c217d184",
+  "res/models/tex/old_tyre_old_tyre_orm.ktx2": "9a680e62cf",
+  "res/models/old_tyre.lod0.glb": "8594b28d37",
+  "res/models/old_tyre.lod1.glb": "cd77edee17",
+  "res/models/old_tyre.lod2.glb": "fb195d52a6",
+  "res/models/tex/utility_box_01_utility_box_01_c.ktx2": "bb87d499dc",
+  "res/models/tex/utility_box_01_utility_box_01_n.ktx2": "e72ce48751",
+  "res/models/tex/utility_box_01_utility_box_01_orm.ktx2": "f76245f66f",
+  "res/models/utility_box_01.lod0.glb": "28635a7346",
+  "res/models/utility_box_01.lod1.glb": "373cf4f272",
+  "res/models/utility_box_01.lod2.glb": "703abb8807",
+  "res/models/tex/metal_trash_can_metal_trash_can_c.ktx2": "659adf6689",
+  "res/models/tex/metal_trash_can_metal_trash_can_n.ktx2": "b24f12e04c",
+  "res/models/tex/metal_trash_can_metal_trash_can_orm.ktx2": "10a4659d57",
+  "res/models/tex/metal_trash_can_metal_trash_can_rust_c.ktx2": "726bb2e36b",
+  "res/models/tex/metal_trash_can_metal_trash_can_rust_n.ktx2": "758e4837fd",
+  "res/models/tex/metal_trash_can_metal_trash_can_rust_orm.ktx2": "303919dc4c",
+  "res/models/metal_trash_can.lod0.glb": "a9c02d6d51",
+  "res/models/metal_trash_can.lod1.glb": "22623811e7",
+  "res/models/metal_trash_can.lod2.glb": "8dcbb93e96",
+  "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_c.ktx2": "61c0abd3f6",
+  "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_n.ktx2": "5c7625c7f5",
+  "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group01_orm.ktx2": "f0b5ab5806",
+  "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_c.ktx2": "fb77df607c",
+  "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_n.ktx2": "fbc5e2eadc",
+  "res/models/tex/modular_industrial_pipes_01_modular_industrial_pipes_01_group02_orm.ktx2": "06d50a5ee3",
+  "res/models/modular_industrial_pipes_01_0.lod0.glb": "87ff24e39b",
+  "res/models/modular_industrial_pipes_01_0.lod1.glb": "b97a02cb1e",
+  "res/models/modular_industrial_pipes_01_0.lod2.glb": "4cd0a8c6d3",
+  "res/models/modular_industrial_pipes_01_1.lod0.glb": "1b2e76febe",
+  "res/models/modular_industrial_pipes_01_1.lod1.glb": "44ca643e7f",
+  "res/models/modular_industrial_pipes_01_1.lod2.glb": "55877f2036",
+  "res/models/modular_industrial_pipes_01_2.lod0.glb": "29496e2e67",
+  "res/models/modular_industrial_pipes_01_2.lod1.glb": "aac528cefc",
+  "res/models/modular_industrial_pipes_01_2.lod2.glb": "eaad956fd2",
+  "res/models/modular_industrial_pipes_01_3.lod0.glb": "a88a631d45",
+  "res/models/modular_industrial_pipes_01_3.lod1.glb": "5dd5a5320a",
+  "res/models/modular_industrial_pipes_01_3.lod2.glb": "1ef732767c",
+  "res/models/modular_industrial_pipes_01_4.lod0.glb": "ac37d177a4",
+  "res/models/modular_industrial_pipes_01_4.lod1.glb": "29c68cba54",
+  "res/models/modular_industrial_pipes_01_4.lod2.glb": "d0fcfa7246",
+  "res/models/modular_industrial_pipes_01_5.lod0.glb": "2bddcb3ca4",
+  "res/models/modular_industrial_pipes_01_5.lod1.glb": "2f79615c0b",
+  "res/models/modular_industrial_pipes_01_5.lod2.glb": "13e3c7e96c",
+  "res/models/modular_industrial_pipes_01_6.lod0.glb": "a38c1d9bd8",
+  "res/models/modular_industrial_pipes_01_6.lod1.glb": "9d13bde194",
+  "res/models/modular_industrial_pipes_01_6.lod2.glb": "4e04bd591b",
+  "res/models/modular_industrial_pipes_01_7.lod0.glb": "bcadaec383",
+  "res/models/modular_industrial_pipes_01_7.lod1.glb": "6af33cc41c",
+  "res/models/modular_industrial_pipes_01_7.lod2.glb": "e63174b0fb",
+  "res/models/tex/shrub_sorrel_01_shrub_sorrel_01_c.ktx2": "08a4329f12",
+  "res/models/tex/shrub_sorrel_01_shrub_sorrel_01_n.ktx2": "c229248087",
+  "res/models/tex/shrub_sorrel_01_shrub_sorrel_01_orm.ktx2": "dddcbd7f02",
+  "res/models/shrub_sorrel_01.lod0.glb": "c72564cb0e",
+  "res/models/shrub_sorrel_01.lod1.glb": "ac0517bd0d",
+  "res/models/shrub_sorrel_01.lod2.glb": "467234945c",
+  "res/models/tex/fern_02_fern_02_c.ktx2": "875cbc0fb8",
+  "res/models/tex/fern_02_fern_02_n.ktx2": "63e85f9a27",
+  "res/models/tex/fern_02_fern_02_orm.ktx2": "f44097a9be",
+  "res/models/fern_02_0.lod0.glb": "da43f91fa6",
+  "res/models/fern_02_0.lod1.glb": "2d901aa0d3",
+  "res/models/fern_02_0.lod2.glb": "941fa24f97",
+  "res/models/fern_02_1.lod0.glb": "629246e600",
+  "res/models/fern_02_1.lod1.glb": "5666cfe00b",
+  "res/models/fern_02_1.lod2.glb": "049428b02d",
+  "res/models/fern_02_2.lod0.glb": "48c4058c3f",
+  "res/models/fern_02_2.lod1.glb": "8d13871eeb",
+  "res/models/fern_02_2.lod2.glb": "120350486a",
+  "res/models/fern_02_3.lod0.glb": "5722eeb5fb",
+  "res/models/fern_02_3.lod1.glb": "c127c821c2",
+  "res/models/fern_02_3.lod2.glb": "d7559b3b5b",
+  "res/chars/player-military1.glb": "2f6ac868d9",
+  "res/tex/player-military1_PackedMaterial0mat_c.ktx2": "bfeaa2ef32",
+  "res/tex/player-military1_PackedMaterial0mat_n.ktx2": "39426ae995",
+  "res/tex/player-military1_PackedMaterial0mat_orm.ktx2": "827b96a0e2",
+  "res/chars/bot-terrorist.glb": "b1457a811c",
+  "res/tex/bot-terrorist_thug1_c.ktx2": "ce1b26956e",
+  "res/tex/bot-terrorist_thug1_n.ktx2": "5702604c28",
+  "res/tex/bot-terrorist_thug1_orm.ktx2": "bc218e14cd",
+  "res/tex/bot-terrorist_pistol3rd_c.ktx2": "a7472ae99e",
+  "res/tex/bot-terrorist_pistol3rd_n.ktx2": "9639b0f994",
+  "res/tex/bot-terrorist_pistol3rd_orm.ktx2": "ee2b79a920",
+  "res/weapons/sniper.glb": "a979bb2163",
+  "res/tex/weapon_sniper_sniper_c.ktx2": "5966e383c4",
+  "res/tex/weapon_sniper_sniper_n.ktx2": "a19b2c4baa",
+  "res/tex/weapon_sniper_sniper_orm.ktx2": "26861b396b",
+  "res/weapons/pistol.glb": "921419709d",
+  "res/tex/weapon_pistol_talon_c.ktx2": "fce859d9f6",
+  "res/tex/weapon_pistol_talon_n.ktx2": "c59d53b67a",
+  "res/tex/weapon_pistol_talon_orm.ktx2": "58063c137d",
+  "res/tex/weapon_pistol_arms_c.ktx2": "ecbdeb3e60",
+  "res/tex/weapon_pistol_arms_n.ktx2": "86f7577489",
+  "res/tex/weapon_pistol_arms_orm.ktx2": "a9d61e4ebf",
+  "res/sky/abandoned_slipway_2k.hdr": "b25850c15e"
+ }
+}

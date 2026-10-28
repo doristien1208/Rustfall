@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>rustfall 素材檢視</title>
+    <link rel="stylesheet" href="./viewer.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <aside id="panel">
+      <h1>rustfall 素材檢視</h1>
+      <p class="hint">拖曳旋轉、滾輪縮放。下方切換角色動作。</p>
+      <h2>角色動作</h2>
+      <div class="row" id="clips"></div>
+      <p id="stats"></p>
+    </aside>
+    <script type="module" src="./gallery.ts"></script>
+  </body>
+</html>
