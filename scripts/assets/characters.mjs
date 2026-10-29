@@ -47,10 +47,13 @@ async function textures(name, matName, rgbaSrc, p) {
 }
 
 async function compress(doc, out) {
+  // dedup while the textures are still there: without them, materials that differ only by texture
+  // (the pistol's gun and its gloved arms) look the same and would be merged into one
+  await doc.transform(dedup());
   for (const t of doc.getRoot().listTextures()) t.dispose();
   // the textures are gone from the file, so prune must keep the UVs anyway, and UVs stay float
   // (quantizing them needs a texture transform on textures that are no longer there)
-  await doc.transform(resample({ tolerance: 1e-4 }), dedup(), prune({ keepAttributes: true }), quantize({ pattern: /^(POSITION|NORMAL|TANGENT)$/ }), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+  await doc.transform(resample({ tolerance: 1e-4 }), prune({ keepAttributes: true }), quantize({ pattern: /^(POSITION|NORMAL|TANGENT)$/ }), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
   writeFile(out, await io.writeBinary(doc));
 }
 
@@ -89,7 +92,7 @@ export async function buildCharacters(manifest, cache) {
   }
 
   for (const [name, w] of Object.entries(WEAPONS)) {
-    const sig = fileSig([w.file], JSON.stringify(w) + 'v3');
+    const sig = fileSig([w.file], JSON.stringify(w) + 'v4');
     const key = `weapon:${name}`;
     const prev = cache.data[`${key}:manifest`];
     if (!(prev && cache.fresh(key, sig, prev.outputs))) {

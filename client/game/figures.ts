@@ -1,6 +1,10 @@
 // Other players and the computer enemies as skinned characters (企劃 八): player model C (MILITARY 1
 // US) and the enemy model B (terrorist), each with its Mixamo clips, a gun in the right hand, a
 // parachute while dropping, the spine bent to where the body aims.
+//
+// Each clip is split in two: the legs come from the walk/run/crouch clips, the upper body from the
+// gun clips (hold, fire, reload). So a body that walks while shooting shows both, and the gun stays in
+// the hands whatever the legs do.
 
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -13,19 +17,39 @@ type Kind = 'player' | 'bot';
 interface KindSpec {
   model: string;
   hips: string;
+  /** First bone of the upper body: it and everything under it play the gun clips. */
+  upper: string;
+  /** Bones bent to the aim. */
   spine: string[];
   hand: string;
+  /** First finger bone of each hand: the palm is half way between it and the wrist. */
+  finger: string;
+  offHand: string;
+  offFinger: string;
   /** Nodes of the source model not to draw (the enemy model's own pistol hangs off its hips). */
   hide: string[];
 }
 
 const SPECS: Record<Kind, KindSpec> = {
-  player: { model: 'player-military1', hips: 'mixamorigHips', spine: ['mixamorigSpine1', 'mixamorigSpine2'], hand: 'mixamorigRightHand', hide: [] },
-  bot: { model: 'bot-terrorist', hips: 'hip', spine: ['spine', 'chest'], hand: 'R_wrist', hide: ['pistolow'] },
+  player: {
+    model: 'player-military1',
+    hips: 'mixamorigHips',
+    upper: 'mixamorigSpine',
+    spine: ['mixamorigSpine1', 'mixamorigSpine2'],
+    hand: 'mixamorigRightHand',
+    finger: 'mixamorigRightHandIndex1',
+    offHand: 'mixamorigLeftHand',
+    offFinger: 'mixamorigLeftHandIndex1',
+    hide: [],
+  },
+  bot: { model: 'bot-terrorist', hips: 'hip', upper: 'spine', spine: ['spine', 'chest'], hand: 'R_wrist', finger: 'R_middle1', offHand: 'L_wrist', offFinger: 'L_middle1', hide: ['pistolow'] },
 };
 
 const HEIGHT = 1.8;
 const UP = new THREE.Vector3(0, 1, 0);
+/** Above this speed (m/s) the legs run; above SPRINT the arms run too (gun lowered). */
+const RUN = 3.2;
+const SPRINT = 5.6;
 
 /** A gun model re-centred so its barrel points along -z, in metres, with its grip at the origin. */
 function gunFrom(src: THREE.Object3D, grip: THREE.Vector3, flip: boolean): THREE.Group {
@@ -54,12 +78,14 @@ function gunFrom(src: THREE.Object3D, grip: THREE.Vector3, flip: boolean): THREE
 interface Template {
   spec: KindSpec;
   scene: THREE.Object3D;
-  clips: Map<string, THREE.AnimationClip>;
+  /** Each clip's upper-body and lower-body halves. */
+  upper: Map<string, THREE.AnimationClip>;
+  lower: Map<string, THREE.AnimationClip>;
   /** Speed (m/s) each clip moves at when played at normal speed (from its root motion). */
   pace: Map<string, number>;
   scale: number;
   lift: number;
-  /** Where each gun sits in the hand's frame (found once from the idle pose). */
+  /** Where each gun sits in the hand's frame (found once from the hold pose). */
   grips: Record<WeaponId, THREE.Matrix4>;
 }
 
@@ -100,15 +126,22 @@ export class FigureKit {
       // normalise height, feet on the ground, facing -z like the body's yaw
       const box = new THREE.Box3().setFromObject(scene);
       const scale = HEIGHT / (box.max.y - box.min.y);
-      const clips = new Map<string, THREE.AnimationClip>();
+      const upperBones = new Set<string>();
+      scene.getObjectByName(spec.upper)?.traverse((o) => upperBones.add(o.name));
+      const upper = new Map<string, THREE.AnimationClip>();
+      const lower = new Map<string, THREE.AnimationClip>();
       const pace = new Map<string, number>();
       for (const c of g.animations) {
-        pace.set(c.name, stripRootMotion(c, spec.hips) * scale * 0.01);
-        clips.set(c.name, c);
+        // the source clips are shared with other users of the file: work on a copy
+        const clip = c.clone();
+        pace.set(clip.name, stripRootMotion(clip, spec.hips) * scale * 0.01);
+        const isUpper = (t: THREE.KeyframeTrack) => upperBones.has(t.name.slice(0, t.name.lastIndexOf('.')));
+        upper.set(clip.name, new THREE.AnimationClip(`${clip.name}@upper`, clip.duration, clip.tracks.filter(isUpper)));
+        lower.set(clip.name, new THREE.AnimationClip(`${clip.name}@lower`, clip.duration, clip.tracks.filter((t) => !isUpper(t))));
       }
-      const t: Template = { spec, scene, clips, pace, scale, lift: -box.min.y * scale, grips: {} as Record<WeaponId, THREE.Matrix4> };
-      t.grips.sniper = grip(t, 'rifle_idle');
-      t.grips.pistol = grip(t, 'pistol_idle');
+      const t: Template = { spec, scene, upper, lower, pace, scale, lift: -box.min.y * scale, grips: {} as Record<WeaponId, THREE.Matrix4> };
+      t.grips.sniper = grip(t, g.animations, 'rifle_idle', true);
+      t.grips.pistol = grip(t, g.animations, 'pistol_idle', false);
       templates[kind] = t;
     }
     return new FigureKit(templates, guns);
@@ -138,40 +171,77 @@ function stripRootMotion(clip: THREE.AnimationClip, hips: string): number {
 }
 
 /**
- * The gun's pose in the hand's frame, taken from the first frame of the idle clip: in that pose the
- * barrel points straight ahead, level with the ground; other clips then move it with the hand.
+ * The gun's pose in the hand's frame, taken from the first frame of the hold clip: the grip sits in
+ * the right palm; a rifle points from the right palm to the left one (both hands on it), a pistol
+ * straight ahead. Other clips then move the gun with the hand.
  */
-function grip(t: Template, clipName: string): THREE.Matrix4 {
+function grip(t: Template, clips: THREE.AnimationClip[], clipName: string, twoHanded: boolean): THREE.Matrix4 {
   const scene = cloneSkinned(t.scene);
   const mixer = new THREE.AnimationMixer(scene);
-  const clip = t.clips.get(clipName);
+  const clip = clips.find((c) => c.name === clipName);
   if (clip) mixer.clipAction(clip).play();
   mixer.update(0);
   scene.updateMatrixWorld(true);
-  const hand = scene.getObjectByName(t.spec.hand)!;
-  const hp = hand.getWorldPosition(new THREE.Vector3());
-  const forward = new THREE.Vector3(0, 0, 1); // Mixamo characters face +z
-  // gun frame: barrel along -z, so its z axis is -forward; the hand's scale is undone so the gun keeps its size
+  const at = (n: string) => scene.getObjectByName(n)!.getWorldPosition(new THREE.Vector3());
+  const palm = at(t.spec.hand).lerp(at(t.spec.finger), 0.5);
+  const offPalm = at(t.spec.offHand).lerp(at(t.spec.offFinger), 0.5);
+  const ahead = new THREE.Vector3(0, 0, 1); // Mixamo characters face +z
+  let forward = ahead.clone();
+  if (twoHanded) {
+    const d = offPalm.sub(palm);
+    // only when the left hand is in front of the right one (it holds the fore-end)
+    if (d.length() > 0.15 && d.dot(ahead) > 0) forward = d.normalize();
+  }
+  // gun frame: barrel along -z, so its z axis is -forward
   const z = forward.clone().negate();
   const x = new THREE.Vector3().crossVectors(UP, z).normalize();
   const y = new THREE.Vector3().crossVectors(z, x);
-  const world = new THREE.Matrix4().makeBasis(x, y, z).setPosition(hp);
+  const world = new THREE.Matrix4().makeBasis(x, y, z).setPosition(palm);
+  const hand = scene.getObjectByName(t.spec.hand)!;
   return hand.matrixWorld.clone().invert().multiply(world);
 }
 
 const PARACHUTE = new THREE.MeshStandardMaterial({ color: '#b9a57e', side: THREE.DoubleSide, roughness: 0.9 });
 const CHUTE_GEO = new THREE.SphereGeometry(2.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.6);
 
+/** One half of the body (legs or upper body) playing one clip at a time, crossfading between them. */
+class Slot {
+  private readonly actions = new Map<string, THREE.AnimationAction>();
+  current = '';
+
+  constructor(mixer: THREE.AnimationMixer, clips: Map<string, THREE.AnimationClip>) {
+    for (const [name, clip] of clips) {
+      const a = mixer.clipAction(clip);
+      if (name === 'death') {
+        a.setLoop(THREE.LoopOnce, 1);
+        a.clampWhenFinished = true;
+      }
+      this.actions.set(name, a);
+    }
+  }
+
+  play(name: string, timeScale = 1): void {
+    const next = this.actions.get(name);
+    if (!next) return;
+    next.timeScale = timeScale;
+    if (name === this.current) return;
+    const prev = this.actions.get(this.current);
+    next.reset().play();
+    if (prev) next.crossFadeFrom(prev, name === 'death' ? 0.1 : 0.2, false);
+    this.current = name;
+  }
+}
+
 export class Figure {
   readonly root = new THREE.Group();
   private readonly model: THREE.Object3D;
   private readonly mixer: THREE.AnimationMixer;
-  private readonly actions = new Map<string, THREE.AnimationAction>();
+  private readonly legs: Slot;
+  private readonly arms: Slot;
   private readonly spine: THREE.Object3D[];
   private readonly hand: THREE.Object3D;
   private readonly guns: Record<WeaponId, THREE.Object3D>;
   private readonly chute: THREE.Mesh;
-  private current = '';
   private last: { x: number; z: number } | null = null;
   private speed = 0;
   private fireUntil = 0;
@@ -186,12 +256,8 @@ export class Figure {
     this.model.rotation.y = Math.PI;
     this.root.add(this.model);
     this.mixer = new THREE.AnimationMixer(this.model);
-    for (const [name, clip] of t.clips) this.actions.set(name, this.mixer.clipAction(clip));
-    const death = this.actions.get('death');
-    if (death) {
-      death.setLoop(THREE.LoopOnce, 1);
-      death.clampWhenFinished = true;
-    }
+    this.legs = new Slot(this.mixer, t.lower);
+    this.arms = new Slot(this.mixer, t.upper);
     this.spine = t.spec.spine.map((n) => this.model.getObjectByName(n)).filter((o): o is THREE.Object3D => !!o);
     this.hand = this.model.getObjectByName(t.spec.hand)!;
     this.guns = { sniper: guns.sniper.clone(), pistol: guns.pistol.clone() };
@@ -228,38 +294,34 @@ export class Figure {
     this.last = { x: b.x, z: b.z };
 
     const weapon = b.weapon as WeaponId;
-    const clip = this.pick(b, weapon);
-    this.play(clip);
-    const pace = this.t.pace.get(clip) ?? 0;
-    const a = this.actions.get(clip);
-    if (a) a.timeScale = pace > 0.3 ? Math.max(0.5, Math.min(1.8, this.speed / pace)) : b.crouch && this.speed < 0.4 ? 0 : 1;
-
+    this.animate(b, weapon);
     for (const w of ['sniper', 'pistol'] as const) this.guns[w].visible = w === weapon && b.phase !== 'dropping';
 
     this.mixer.update(dt);
     if (b.phase === 'alive') this.aim(b.pitch, b.yaw);
   }
 
-  private pick(b: BodySnap, weapon: WeaponId): string {
-    if (b.phase === 'dead') return 'death';
-    if (b.phase === 'dropping') return 'falling_idle';
-    if (b.crouch) return 'crouch_walk';
+  private animate(b: BodySnap, weapon: WeaponId): void {
+    if (b.phase === 'dead' || b.phase === 'dropping') {
+      const whole = b.phase === 'dead' ? 'death' : 'falling_idle';
+      this.legs.play(whole);
+      this.arms.play(whole);
+      return;
+    }
     const rifle = weapon === 'sniper';
-    if (b.reloading && rifle && this.speed < 1) return 'rifle_reload';
-    if (performance.now() < this.fireUntil && this.speed < 1) return rifle ? 'rifle_fire' : 'pistol_fire';
-    if (this.speed < 0.5) return rifle ? 'rifle_idle' : 'pistol_idle';
-    if (this.speed > 3.2) return 'rifle_run';
-    return rifle ? 'rifle_walk' : 'pistol_walk';
-  }
-
-  private play(name: string): void {
-    if (name === this.current) return;
-    const next = this.actions.get(name);
-    if (!next) return;
-    const prev = this.actions.get(this.current);
-    next.reset().play();
-    if (prev) next.crossFadeFrom(prev, name === 'death' ? 0.1 : 0.2, false);
-    this.current = name;
+    const hold = rifle ? 'rifle_idle' : 'pistol_idle';
+    const moving = this.speed > 0.5;
+    // legs: walk, run or crouch at the body's speed; standing still they take the hold pose
+    const legs = b.crouch ? 'crouch_walk' : !moving ? hold : this.speed > RUN ? 'rifle_run' : rifle ? 'rifle_walk' : 'pistol_walk';
+    const pace = this.t.pace.get(legs) ?? 0;
+    const rate = pace > 0.3 ? Math.max(0.5, Math.min(1.8, this.speed / pace)) : b.crouch && !moving ? 0 : 1;
+    this.legs.play(legs, rate);
+    // upper body: the gun pose, the shot, the rifle reload; sprinting lowers the gun
+    let arms = hold;
+    if (this.speed > SPRINT && !b.crouch) arms = 'rifle_run';
+    else if (performance.now() < this.fireUntil) arms = rifle ? 'rifle_fire' : 'pistol_fire';
+    else if (b.reloading && rifle) arms = 'rifle_reload';
+    this.arms.play(arms, arms === 'rifle_run' ? rate : 1);
   }
 
   /** Bends the spine up or down to the aim (pitch, radians, up positive). */

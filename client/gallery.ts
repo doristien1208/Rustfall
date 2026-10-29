@@ -7,6 +7,7 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { BodySnap } from '../shared/net/snapshot';
 import { Assets } from './game/assets';
 import { FigureKit } from './game/figures';
+import { ViewModel } from './game/viewmodel';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -120,8 +121,16 @@ const figs = [false, false, true, true].map((bot, i) => {
   scene.add(f.root);
   return { f, b };
 });
+// first-person rigs, hung in the scene to look at from outside (camera at 24, 1.6, 6 looking -z)
+const vm = new ViewModel();
+await vm.load(assets, kit);
+vm.camera.position.set(24, 1.6, 6);
+vm.camera.updateMatrixWorld();
+scene.add(vm.camera);
+let vmWeapon: 'pistol' | 'sniper' = 'pistol';
 const figureTick = (dt: number) => {
   for (const { f, b } of figs) f.update(b, dt);
+  vm.update(dt, { weapon: vmWeapon, scoped: false, lowered: false, reloading: false, visible: true, moving: 0, aspect: 1, fov: 55 });
 };
 
 const clock = new THREE.Clock();
@@ -145,6 +154,10 @@ renderer.setAnimationLoop(() => {
   controls,
   renderer,
   figs,
+  assets,
+  kit,
+  vm,
+  setVm: (w: 'pistol' | 'sniper') => (vmWeapon = w),
   frame: (dt = 1 / 60) => {
     figureTick(dt);
     controls.update();

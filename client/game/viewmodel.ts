@@ -17,12 +17,16 @@ interface Rig {
   /** Muzzle, in the rig's frame. */
   muzzle: THREE.Vector3;
   mixer?: THREE.AnimationMixer;
+  idle?: THREE.AnimationAction;
   fire?: THREE.AnimationAction;
   reload?: THREE.AnimationAction;
 }
 
-/** Parts of the pistol file's single 9 s clip (30 fps frames). */
-const PISTOL_CLIPS = { fire: [0, 14], reload: [15, 69] } as const;
+/**
+ * Parts of the pistol file's single 9 s clip (30 fps frames). Only the idle part has the right hand
+ * closed round the grip; the shot and the reload end back in that pose.
+ */
+const PISTOL_CLIPS = { idle: [218, 248], fire: [0, 15], reload: [15, 69] } as const;
 
 export class ViewModel {
   readonly scene = new THREE.Scene();
@@ -55,19 +59,24 @@ export class ViewModel {
     const pistol: Rig = { root: arms, rest: new THREE.Vector3(0.11, -0.15, -0.46), yaw: Math.PI, muzzle: new THREE.Vector3(0.11, -0.11, -0.6) };
     const all = src.animations[0];
     if (all) {
-      pistol.mixer = new THREE.AnimationMixer(arms);
-      const part = (name: string, [a, b]: readonly [number, number]) => {
-        const act = pistol.mixer!.clipAction(THREE.AnimationUtils.subclip(all, name, a, b, 30));
-        act.setLoop(THREE.LoopOnce, 1);
-        act.clampWhenFinished = true;
+      const mixer = new THREE.AnimationMixer(arms);
+      const part = (name: string, [a, b]: readonly [number, number], once: boolean) => {
+        const act = mixer.clipAction(THREE.AnimationUtils.subclip(all, name, a, b, 30));
+        if (once) act.setLoop(THREE.LoopOnce, 1);
         return act;
       };
-      pistol.fire = part('fire', PISTOL_CLIPS.fire);
-      pistol.reload = part('reload', PISTOL_CLIPS.reload);
+      pistol.mixer = mixer;
+      pistol.idle = part('idle', PISTOL_CLIPS.idle, false);
+      pistol.fire = part('fire', PISTOL_CLIPS.fire, true);
+      pistol.reload = part('reload', PISTOL_CLIPS.reload, true);
       // stretch the reload clip to the game's reload time
       pistol.reload.timeScale = (PISTOL_CLIPS.reload[1] - PISTOL_CLIPS.reload[0]) / 30 / RULES.weapons.pistol.reload;
-      pistol.fire.play();
-      pistol.mixer.update(10); // rest on the last frame of the shot, which is the idle pose
+      // one clip at a time (two at once would blend half and half): back to idle when a one-off ends
+      mixer.addEventListener('finished', () => {
+        pistol.idle!.reset().play();
+      });
+      pistol.idle.play();
+      mixer.update(0);
     }
     // sniper: the same rifle the figures carry, its grip in the right hand's place
     const rifle = kit.guns.sniper.clone();
@@ -87,10 +96,7 @@ export class ViewModel {
   shot(weapon: WeaponId): void {
     this.kick = 1;
     const r = this.rigs[weapon];
-    if (r?.fire) {
-      r.reload?.stop();
-      r.fire.reset().play();
-    }
+    if (r?.fire) this.only(r, r.fire);
   }
 
   update(dt: number, s: { weapon: WeaponId; scoped: boolean; lowered: boolean; reloading: boolean; visible: boolean; moving: number; aspect: number; fov: number }): void {
@@ -108,7 +114,7 @@ export class ViewModel {
       r.root.visible = s.visible && !s.scoped && w === s.weapon;
       if (w !== s.weapon) continue;
       // reload: the pistol plays its clip; the rifle just dips
-      if (s.reloading && !this.reloading && r.reload) r.reload.reset().play();
+      if (s.reloading && !this.reloading && r.reload) this.only(r, r.reload);
       const dip = (s.lowered && !(s.reloading && r.reload) ? 0.12 : 0) + (s.reloading && !r.reload ? 0.04 : 0);
       const sway = 0.006 * s.moving;
       r.root.position.set(r.rest.x + Math.sin(this.bob) * sway, r.rest.y - dip + Math.abs(Math.cos(this.bob)) * sway, r.rest.z + this.kick * 0.04);
@@ -119,6 +125,12 @@ export class ViewModel {
       if (this.flash.visible) this.flash.scale.setScalar(w === 'sniper' ? 1.6 : 1);
     }
     this.reloading = s.reloading;
+  }
+
+  /** Plays one clip of the rig alone, from its start. */
+  private only(r: Rig, act: THREE.AnimationAction): void {
+    for (const a of [r.idle, r.fire, r.reload]) if (a && a !== act) a.stop();
+    act.reset().play();
   }
 
   render(renderer: THREE.WebGLRenderer): void {
