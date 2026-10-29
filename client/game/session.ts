@@ -165,12 +165,16 @@ export class GameView {
   private onEvent(e: GameEvent): void {
     const now = performance.now();
     switch (e.e) {
-      case 'shot':
+      case 'shot': {
         if (e.id === this.me) break; // drawn already when fired
-        this.figures.get(e.id)?.fire();
-        if (e.w === 'sniper') this.fx.bullet(e.o, e.d);
-        else this.fx.tracer(e.o, this.pistolEnd(e.o, e.d));
+        const fig = this.figures.get(e.id);
+        fig?.fire();
+        // drawn from the gun in the figure's hands; the path itself starts at the eye (e.o)
+        const muzzle = fig?.muzzle() ?? e.o;
+        if (e.w === 'sniper') this.fx.bullet(e.o, e.d, muzzle);
+        else this.fx.tracer(muzzle, this.pistolEnd(e.o, e.d));
         break;
+      }
       case 'impact':
         this.fx.impact(e.p, e.body);
         this.fx.stopNear(e.p);
@@ -302,13 +306,30 @@ export class GameView {
     return inp;
   }
 
-  /** Scope sway (radians); holding breath steadies it while breath lasts. */
-  private sway(): { yaw: number; pitch: number } {
-    if (!this.predict.scoped || !this.predict.weapons) return { yaw: 0, pitch: 0 };
-    const steady = this.input.is(KEYS.sprint) && this.predict.weapons.breath > 0 ? 0.15 : 1;
+  /**
+   * Hand drift (radians) added to the aim. Scoped sniper: the view sways, holding breath steadies it
+   * while breath lasts. Pistol: the aim drifts but the view stays still (`view` false): the crosshair
+   * and the gun show the drift instead, which spares the stomach.
+   */
+  private sway(): { yaw: number; pitch: number; view: boolean } {
+    const w = this.predict.weapons;
+    const m = this.predict.move;
     const t = performance.now() / 1000;
-    const amp = ((RULES.weapons.sniper.sway * Math.PI) / 180) * steady;
-    return { yaw: Math.sin(t * 0.9) * amp, pitch: Math.sin(t * 1.3 + 1) * amp * 0.7 };
+    if (w?.cur === 'sniper' && this.predict.scoped) {
+      const steady = this.input.is(KEYS.sprint) && w.breath > 0 ? 0.15 : 1;
+      const amp = ((RULES.weapons.sniper.sway * Math.PI) / 180) * steady;
+      return { yaw: Math.sin(t * 0.9) * amp, pitch: Math.sin(t * 1.3 + 1) * amp * 0.7, view: true };
+    }
+    if (w?.cur === 'pistol' && m && this.predict.active) {
+      const P = RULES.weapons.pistol;
+      const moving = Math.min(1, Math.hypot(m.vx, m.vz) / RULES.move.walk);
+      const amp = ((P.sway * Math.PI) / 180) * (1 + (P.swayMove - 1) * moving) * (m.crouch ? 0.6 : 1);
+      // two slow, unrelated waves per axis so the path does not repeat in an obvious loop
+      const yaw = (Math.sin(t * 0.83) * 0.7 + Math.sin(t * 1.91 + 2) * 0.3) * amp;
+      const pitch = (Math.sin(t * 1.17 + 1) * 0.7 + Math.sin(t * 2.3) * 0.3) * amp * 0.8;
+      return { yaw, pitch, view: false };
+    }
+    return { yaw: 0, pitch: 0, view: false };
   }
 
   private pack(inp: PlayerInput): PackedInput {
@@ -410,7 +431,7 @@ export class GameView {
       this.camera.lookAt(0, 0, 0);
     }
     const sw = this.sway();
-    if (eye) this.camera.rotation.set(this.pitch + sw.pitch, this.yaw + sw.yaw, 0);
+    if (eye) this.camera.rotation.set(this.pitch + (sw.view ? sw.pitch : 0), this.yaw + (sw.view ? sw.yaw : 0), 0);
 
     // field of view: settings are horizontal degrees; scoping zooms in 4× over 0.15 s
     const scoped = p.active && p.scoped;
@@ -435,6 +456,8 @@ export class GameView {
       moving: p.move ? Math.min(1, Math.hypot(p.move.vx, p.move.vz) / RULES.move.sprint) * (p.move.ground ? 1 : 0) : 0,
       aspect: this.camera.aspect,
       fov: 55,
+      // the pistol's drift moves the gun (the view stays still)
+      drift: sw.view ? { yaw: 0, pitch: 0 } : sw,
     });
     this.fx.update(dt);
 
@@ -460,6 +483,9 @@ export class GameView {
       reloading: !!w && w.reload > 0,
       scoped: this.zoom > 0.6,
       spreadPx,
+      // the pistol's drift, in pixels from the centre (yaw left and pitch up move it left and up)
+      crossX: sw.view ? 0 : (-Math.tan(sw.yaw) / tanH) * (width / 2),
+      crossY: sw.view ? 0 : (-Math.tan(sw.pitch) / (tanH / this.camera.aspect)) * (this.container.clientHeight / 2),
       rankText: rankRow ? `第 ${myRank + 1} 名・${rankRow.score} 分` : '',
       center,
       marks: this.scopeMarks(),
@@ -490,11 +516,18 @@ export class GameView {
   /** Shows the player's own shot at once (the server's events for it are skipped). */
   private localShot(weapon: WeaponId, f: { x: number; y: number; z: number }): void {
     const m = this.predict.move!;
-    const o = { x: m.x, y: m.y + eyeOf(m) - 0.12, z: m.z };
+    const eye = { x: m.x, y: m.y + eyeOf(m), z: m.z };
     const d = { x: f.x, y: f.y, z: f.z };
     this.view.shot(weapon);
-    if (weapon === 'sniper') this.fx.bullet(o, d);
-    else this.fx.tracer(o, this.pistolEnd(o, d));
+    // the shot travels from the eye (as on the server); its streak starts at the gun on screen
+    // (the camera is placed now, not at the end of the frame, so the muzzle is not a frame behind)
+    const sw = this.sway();
+    this.camera.position.set(eye.x, eye.y, eye.z);
+    this.camera.rotation.set(this.pitch + (sw.view ? sw.pitch : 0), this.yaw + (sw.view ? sw.yaw : 0), 0);
+    const mz = this.view.muzzleWorld(this.camera);
+    const muzzle = mz ? { x: mz.x, y: mz.y, z: mz.z } : { x: eye.x, y: eye.y - 0.12, z: eye.z };
+    if (weapon === 'sniper') this.fx.bullet(eye, d, muzzle);
+    else this.fx.tracer(muzzle, this.pistolEnd(eye, d));
   }
 
   /** Bodies at a fractional server tick, between the two snapshots around it. */

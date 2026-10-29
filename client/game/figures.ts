@@ -75,6 +75,28 @@ function gunFrom(src: THREE.Object3D, grip: THREE.Vector3, flip: boolean): THREE
   return g;
 }
 
+/**
+ * Front of a gun's barrel in `frame`'s space: the middle of its foremost vertices (barrels point -z).
+ * Matrices must be up to date.
+ */
+export function muzzleIn(gun: THREE.Object3D, frame: THREE.Object3D): THREE.Vector3 {
+  gun.updateWorldMatrix(true, true);
+  const inv = frame.matrixWorld.clone().invert();
+  const pts: THREE.Vector3[] = [];
+  gun.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !o.visible) return;
+    const a = o.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const m = inv.clone().multiply(o.matrixWorld);
+    for (let i = 0; i < a.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(a, i).applyMatrix4(m));
+  });
+  let minZ = Infinity;
+  for (const p of pts) minZ = Math.min(minZ, p.z);
+  const front = pts.filter((p) => p.z < minZ + 0.02);
+  const c = new THREE.Vector3();
+  for (const p of front) c.add(p);
+  return front.length ? c.divideScalar(front.length) : c;
+}
+
 interface Template {
   spec: KindSpec;
   scene: THREE.Object3D;
@@ -91,10 +113,15 @@ interface Template {
 
 /** Loads both characters and the guns they carry; makes figures. */
 export class FigureKit {
+  /** Muzzle of each gun in the gun's own frame. */
+  readonly muzzles: Record<WeaponId, THREE.Vector3>;
+
   private constructor(
     private readonly templates: Record<Kind, Template>,
     readonly guns: Record<WeaponId, THREE.Group>,
-  ) {}
+  ) {
+    this.muzzles = { sniper: muzzleIn(guns.sniper, guns.sniper), pistol: muzzleIn(guns.pistol, guns.pistol) };
+  }
 
   static async load(assets: Assets): Promise<FigureKit> {
     const [sniperSrc, pistolSrc] = await Promise.all([assets.animated('weapons', 'sniper'), assets.animated('weapons', 'pistol')]);
@@ -148,7 +175,7 @@ export class FigureKit {
   }
 
   make(bot: boolean): Figure {
-    return new Figure(this.templates[bot ? 'bot' : 'player'], this.guns);
+    return new Figure(this.templates[bot ? 'bot' : 'player'], this.guns, this.muzzles);
   }
 }
 
@@ -249,6 +276,7 @@ export class Figure {
   constructor(
     private readonly t: Template,
     guns: Record<WeaponId, THREE.Group>,
+    private readonly muzzles: Record<WeaponId, THREE.Vector3>,
   ) {
     this.model = cloneSkinned(t.scene);
     this.model.scale.multiplyScalar(t.scale);
@@ -270,6 +298,17 @@ export class Figure {
     this.chute = new THREE.Mesh(CHUTE_GEO, PARACHUTE);
     this.chute.position.y = 4.5;
     this.root.add(this.chute);
+  }
+
+  /** Where the gun in its hands points from (world), or null when no gun shows. */
+  muzzle(): THREE.Vector3 | null {
+    for (const w of ['sniper', 'pistol'] as const) {
+      const g = this.guns[w];
+      if (!g.visible || !this.root.visible) continue;
+      g.updateWorldMatrix(true, false);
+      return g.localToWorld(this.muzzles[w].clone());
+    }
+    return null;
   }
 
   /** The body fired: play the shot for a moment. */

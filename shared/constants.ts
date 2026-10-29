@@ -74,6 +74,13 @@ export const RULES = {
       spreadPerShot: 0.6,
       spreadRecovery: 3.0, // degrees per second
       crouchFactor: 0.6,
+      /**
+       * Hand drift, degrees: the aim wanders slowly by up to this much standing (×1.6 moving, ×0.6
+       * crouched); the crosshair and the gun show it, the view does not move (the user asked for the
+       * pistol to be less steady, 2026-10-29).
+       */
+      sway: 0.8,
+      swayMove: 1.6,
     },
     sniper: {
       name: '狙擊槍',

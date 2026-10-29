@@ -286,7 +286,8 @@ export class Game {
     let d = { x: f.x, y: f.y, z: f.z };
     const len = Math.hypot(d.x, d.y, d.z);
     d = len > 1e-6 ? { x: d.x / len, y: d.y / len, z: d.z / len } : aim;
-    const sway = weapon === 'sniper' && p.scoped ? RULES.weapons.sniper.sway : 0;
+    const W = RULES.weapons;
+    const sway = weapon === 'sniper' ? (p.scoped ? W.sniper.sway : 0) : W.pistol.sway * W.pistol.swayMove;
     if (angleBetween(d, aim) > spread + sway + AIM_TOLERANCE) d = aim; // out of the cone: not believed
     p.shieldUntil = 0; // firing ends the landing shield
     const rewind = Math.max(0, Math.min(Math.round(RULES.maxRewind * TICK_HZ), this.tick - f.rt));

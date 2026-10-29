@@ -202,6 +202,9 @@ export class Hud {
       reloading: boolean;
       scoped: boolean;
       spreadPx: number;
+      /** Crosshair offset from the centre, pixels (the pistol's drift). */
+      crossX: number;
+      crossY: number;
       rankText: string;
       center: string;
       /** Scope drop marks, pixels below the centre. */
@@ -217,7 +220,10 @@ export class Hud {
     // crosshair: pistol only, hollow, opens with the spread (企劃 九: no centre dot)
     const showCross = s.weapon === 'pistol';
     e.cross!.style.display = showCross ? 'block' : 'none';
-    if (showCross) e.cross!.style.setProperty('--gap', `${Math.max(6, s.spreadPx)}px`);
+    if (showCross) {
+      e.cross!.style.setProperty('--gap', `${Math.max(6, s.spreadPx)}px`);
+      e.cross!.style.transform = `translate(${s.crossX.toFixed(1)}px, ${s.crossY.toFixed(1)}px)`;
+    }
     e.scope!.style.display = s.scoped ? 'block' : 'none';
     if (s.scoped) {
       e.scope!.style.setProperty('--m150', `${s.marks.m150.toFixed(1)}px`);

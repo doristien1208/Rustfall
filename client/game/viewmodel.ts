@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { RULES, type WeaponId } from '../../shared/constants';
 import type { Assets } from './assets';
-import type { FigureKit } from './figures';
+import { muzzleIn, type FigureKit } from './figures';
 
 interface Rig {
   root: THREE.Object3D;
@@ -24,9 +24,10 @@ interface Rig {
 
 /**
  * Parts of the pistol file's single 9 s clip (30 fps frames). Only the idle part has the right hand
- * closed round the grip; the shot and the reload end back in that pose.
+ * closed round the grip; the shot and the reload end back in that pose. The idle part moves the arms
+ * a lot, so one still frame of it is used; the drift and a little breathing give the life.
  */
-const PISTOL_CLIPS = { idle: [218, 248], fire: [0, 15], reload: [15, 69] } as const;
+const PISTOL_CLIPS = { idle: [230, 231], fire: [0, 15], reload: [15, 69] } as const;
 
 export class ViewModel {
   readonly scene = new THREE.Scene();
@@ -35,6 +36,7 @@ export class ViewModel {
   private kick = 0;
   private bob = 0;
   private reloading = false;
+  private weapon: WeaponId = 'pistol';
   private readonly flash: THREE.Mesh;
 
   constructor() {
@@ -56,7 +58,7 @@ export class ViewModel {
     arms.traverse((o) => {
       if (o instanceof THREE.Mesh) o.frustumCulled = false;
     });
-    const pistol: Rig = { root: arms, rest: new THREE.Vector3(0.11, -0.15, -0.46), yaw: Math.PI, muzzle: new THREE.Vector3(0.11, -0.11, -0.6) };
+    const pistol: Rig = { root: arms, rest: new THREE.Vector3(0.11, -0.15, -0.46), yaw: Math.PI, muzzle: new THREE.Vector3() };
     const all = src.animations[0];
     if (all) {
       const mixer = new THREE.AnimationMixer(arms);
@@ -80,10 +82,14 @@ export class ViewModel {
     }
     // sniper: the same rifle the figures carry, its grip in the right hand's place
     const rifle = kit.guns.sniper.clone();
-    const sniper: Rig = { root: rifle, rest: new THREE.Vector3(0.15, -0.19, -0.34), yaw: 0, muzzle: new THREE.Vector3(0.15, -0.15, -1.26) };
+    const sniper: Rig = { root: rifle, rest: new THREE.Vector3(0.15, -0.19, -0.34), yaw: 0, muzzle: new THREE.Vector3() };
     for (const r of [pistol, sniper]) {
-      r.root.visible = false;
       this.camera.add(r.root);
+      // the muzzle at rest, in the camera's frame (the pistol already in its idle pose)
+      r.root.position.copy(r.rest);
+      r.root.rotation.set(0, r.yaw, 0);
+      r.muzzle.copy(muzzleIn(r === pistol ? arms.getObjectByName('talon')! : rifle, this.camera));
+      r.root.visible = false;
     }
     this.rigs = { pistol, sniper };
   }
@@ -99,7 +105,10 @@ export class ViewModel {
     if (r?.fire) this.only(r, r.fire);
   }
 
-  update(dt: number, s: { weapon: WeaponId; scoped: boolean; lowered: boolean; reloading: boolean; visible: boolean; moving: number; aspect: number; fov: number }): void {
+  update(
+    dt: number,
+    s: { weapon: WeaponId; scoped: boolean; lowered: boolean; reloading: boolean; visible: boolean; moving: number; aspect: number; fov: number; drift?: { yaw: number; pitch: number } },
+  ): void {
     if (Math.abs(this.camera.aspect - s.aspect) > 1e-4 || Math.abs(this.camera.fov - s.fov) > 0.01) {
       this.camera.aspect = s.aspect;
       this.camera.fov = s.fov;
@@ -112,19 +121,37 @@ export class ViewModel {
       const r = this.rigs[w];
       if (!r) continue;
       r.root.visible = s.visible && !s.scoped && w === s.weapon;
+      if (w === s.weapon) this.weapon = w;
       if (w !== s.weapon) continue;
       // reload: the pistol plays its clip; the rifle just dips
       if (s.reloading && !this.reloading && r.reload) this.only(r, r.reload);
       const dip = (s.lowered && !(s.reloading && r.reload) ? 0.12 : 0) + (s.reloading && !r.reload ? 0.04 : 0);
-      const sway = 0.006 * s.moving;
+      const sway = 0.006 * s.moving + 0.0012; // walking bob, or breathing when still
+      const drift = s.drift ?? { yaw: 0, pitch: 0 };
       r.root.position.set(r.rest.x + Math.sin(this.bob) * sway, r.rest.y - dip + Math.abs(Math.cos(this.bob)) * sway, r.rest.z + this.kick * 0.04);
-      r.root.rotation.set(this.kick * 0.12 - dip, r.yaw, 0);
+      r.root.rotation.set(this.kick * 0.12 - dip + drift.pitch, r.yaw + drift.yaw, 0);
       r.mixer?.update(dt);
       this.flash.visible = r.root.visible && this.kick > 0.75;
       this.flash.position.copy(r.muzzle).add(r.root.position).sub(r.rest);
       if (this.flash.visible) this.flash.scale.setScalar(w === 'sniper' ? 1.6 : 1);
     }
     this.reloading = s.reloading;
+  }
+
+  /**
+   * The muzzle as the player sees it, placed in the world: the same spot on screen through the main
+   * camera (its field of view differs from the gun's), at the same distance from the eye. Null while
+   * the gun is hidden (scoped).
+   */
+  muzzleWorld(main: THREE.PerspectiveCamera): THREE.Vector3 | null {
+    const r = this.rigs[this.weapon];
+    if (!r?.root.visible) return null;
+    const p = r.muzzle.clone().add(r.root.position).sub(r.rest);
+    const ndc = p.clone().applyMatrix4(this.camera.projectionMatrix);
+    main.updateMatrixWorld();
+    const eye = main.getWorldPosition(new THREE.Vector3());
+    const dir = new THREE.Vector3(ndc.x, ndc.y, 0.5).unproject(main).sub(eye).normalize();
+    return eye.addScaledVector(dir, p.length());
   }
 
   /** Plays one clip of the rig alone, from its start. */

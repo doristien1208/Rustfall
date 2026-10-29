@@ -14,8 +14,13 @@ interface Flight {
   p: Vec3;
   v: Vec3;
   life: number;
+  age: number;
+  /** Muzzle minus eye: the streak starts at the gun and joins the true path within JOIN seconds. */
+  off: Vec3;
   line: THREE.Line;
 }
+
+const JOIN = 0.06;
 
 interface Puff {
   mesh: THREE.Mesh;
@@ -49,10 +54,14 @@ export class Effects {
     this.tracers.push({ line: this.line(from, to), life: 0.08 });
   }
 
-  /** A sniper bullet: drawn along its falling path while it flies. */
-  bullet(from: Vec3, dir: Vec3): void {
+  /**
+   * A sniper bullet: flies from the eye like the server's (`from`, `dir`), drawn along its falling
+   * path; the streak starts at `muzzle` and slides onto the true path in the first few metres.
+   */
+  bullet(from: Vec3, dir: Vec3, muzzle: Vec3 = from): void {
     const v = RULES.weapons.sniper.muzzleSpeed;
-    const f: Flight = { p: { ...from }, v: { x: dir.x * v, y: dir.y * v, z: dir.z * v }, life: 1.2, line: this.line(from, from) };
+    const off = { x: muzzle.x - from.x, y: muzzle.y - from.y, z: muzzle.z - from.z };
+    const f: Flight = { p: { ...from }, v: { x: dir.x * v, y: dir.y * v, z: dir.z * v }, life: 1.2, age: 0, off, line: this.line(muzzle, muzzle) };
     this.flights.push(f);
   }
 
@@ -78,13 +87,19 @@ export class Effects {
     this.flights = this.flights.filter((f) => {
       f.life -= dt;
       const a = { ...f.p };
+      const k0 = Math.max(0, 1 - f.age / JOIN);
+      f.age += dt;
+      const k1 = Math.max(0, 1 - f.age / JOIN);
       f.v.y -= G * dt;
       f.p = { x: f.p.x + f.v.x * dt, y: f.p.y + f.v.y * dt, z: f.p.z + f.v.z * dt };
+      // drawn points: the true ones shifted towards the muzzle, less and less
+      const tail = { x: a.x + f.off.x * k0, y: a.y + f.off.y * k0, z: a.z + f.off.z * k0 };
+      const head = { x: f.p.x + f.off.x * k1, y: f.p.y + f.off.y * k1, z: f.p.z + f.off.z * k1 };
       const pos = f.line.geometry.getAttribute('position') as THREE.BufferAttribute;
       // a streak about 6 m long behind the bullet
-      const k = Math.min(1, 6 / Math.max(1e-3, Math.hypot(f.p.x - a.x, f.p.y - a.y, f.p.z - a.z)));
-      pos.setXYZ(0, f.p.x - (f.p.x - a.x) * k, f.p.y - (f.p.y - a.y) * k, f.p.z - (f.p.z - a.z) * k);
-      pos.setXYZ(1, f.p.x, f.p.y, f.p.z);
+      const k = Math.min(1, 6 / Math.max(1e-3, Math.hypot(head.x - tail.x, head.y - tail.y, head.z - tail.z)));
+      pos.setXYZ(0, head.x - (head.x - tail.x) * k, head.y - (head.y - tail.y) * k, head.z - (head.z - tail.z) * k);
+      pos.setXYZ(1, head.x, head.y, head.z);
       pos.needsUpdate = true;
       if (f.life > 0 && f.p.y > -1) return true;
       f.line.geometry.dispose();
