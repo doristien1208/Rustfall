@@ -66,9 +66,10 @@ export const RULES = {
       interval: 0.18,
       magazine: 12,
       reload: 1.6,
-      /** Spread (half-angle) at rest, and what moving, jumping and firing add. */
+      /** Spread (half-angle) at rest, and what moving, sprinting, jumping and firing add. */
       spread: 0.6,
       spreadMove: 2.0,
+      spreadSprint: 5.4,
       spreadAir: 4.0,
       spreadPerShot: 0.6,
       spreadRecovery: 3.0, // degrees per second
@@ -85,6 +86,8 @@ export const RULES = {
       zoom: 4,
       /** Unscoped shots stray up to this many degrees (企劃 四: a sticker on the screen does not help). */
       hipSpread: 8,
+      /** Firing while sprinting is allowed (the user's decision, 2026-10-29), but wild. */
+      sprintSpread: 12,
       scopedSpread: 0.05,
       /** Scope sway amplitude in degrees; holding breath (Shift) steadies it for a while. */
       sway: 0.35,

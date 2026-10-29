@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { RULES, TICK_HZ } from '../shared/constants';
-import { Game, type Player, type PlayerInput } from '../shared/sim/game';
+import { Game, simulateInput, type Player, type PlayerInput } from '../shared/sim/game';
+import { newMoveState } from '../shared/sim/move';
 import { headOf } from '../shared/sim/hitbox';
-import { damageOf } from '../shared/sim/weapons';
+import { damageOf, newWeapons } from '../shared/sim/weapons';
 
 /** Runs the game; like real clients, every live player sends an (idle) input each tick. */
 const seconds = (g: Game, s: number) => {
@@ -105,6 +106,20 @@ describe('shooting', () => {
     g.step();
     expect(RULES.hp - b.hp).toBeLessThanOrEqual(RULES.weapons.pistol.damage);
     expect(b.hp).toBeLessThan(RULES.hp);
+  });
+
+  it('fires while sprinting, with a wide spread', () => {
+    const move = newMoveState(-100, 0, -23.5);
+    const w = newWeapons();
+    const run = (extra: Partial<PlayerInput>) => simulateInput(move, w, { seq: 0, mx: 0, mz: 1, yaw: -Math.PI / 2, pitch: 0, jump: false, crouch: false, sprint: true, scope: false, breath: false, reload: false, ...extra });
+    for (let i = 0; i < TICK_HZ; i++) run({}); // up to sprint speed along the avenue (east)
+    const shot = run({ fire: { x: 1, y: 0, z: 0, rt: 0 } });
+    expect(shot.fired).toBe(true);
+    const P = RULES.weapons.pistol;
+    expect(shot.spread).toBeCloseTo(P.spread + P.spreadSprint);
+    // walking: the smaller moving spread
+    for (let i = 0; i < TICK_HZ; i++) run({ sprint: false });
+    expect(run({ sprint: false }).spread).toBeCloseTo(P.spread + P.spreadMove + w.bloom, 1);
   });
 
   it('walls stop shots', () => {

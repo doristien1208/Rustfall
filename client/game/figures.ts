@@ -316,11 +316,11 @@ export class Figure {
     const pace = this.t.pace.get(legs) ?? 0;
     const rate = pace > 0.3 ? Math.max(0.5, Math.min(1.8, this.speed / pace)) : b.crouch && !moving ? 0 : 1;
     this.legs.play(legs, rate);
-    // upper body: the gun pose, the shot, the rifle reload; sprinting lowers the gun
+    // upper body: the shot, the rifle reload, else the gun pose (lowered while sprinting)
     let arms = hold;
-    if (this.speed > SPRINT && !b.crouch) arms = 'rifle_run';
-    else if (performance.now() < this.fireUntil) arms = rifle ? 'rifle_fire' : 'pistol_fire';
+    if (performance.now() < this.fireUntil) arms = rifle ? 'rifle_fire' : 'pistol_fire';
     else if (b.reloading && rifle) arms = 'rifle_reload';
+    else if (this.speed > SPRINT && !b.crouch) arms = 'rifle_run';
     this.arms.play(arms, arms === 'rifle_run' ? rate : 1);
   }
 

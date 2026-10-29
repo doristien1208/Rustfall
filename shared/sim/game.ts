@@ -9,6 +9,11 @@ import { hitBody, type Body } from './hitbox';
 import { cloneMove, eyeOf, lookDir, newMoveState, stepMove, type MoveInput, type MoveState } from './move';
 import { angleBetween, canFire, damageOf, fire, newWeapons, spreadOf, startReload, switchTo, tickWeapons, type WeaponState } from './weapons';
 
+/** Is the body running at sprint speed (sprint asked for, standing, moving)? Spread uses this. */
+export function isSprinting(move: MoveState, sprintAsked: boolean): boolean {
+  return sprintAsked && !move.crouch && Math.hypot(move.vx, move.vz) > RULES.move.walk + 0.2;
+}
+
 /**
  * One input step for one player: movement, weapon timers, switching, reloading and firing. The server and
  * the client's prediction both call this, so a shot the client shows is a shot the server accepts.
@@ -21,13 +26,14 @@ export function simulateInput(move: MoveState, w: WeaponState, inp: PlayerInput)
   const mi: MoveInput = { mx: inp.mx, mz: inp.mz, yaw: inp.yaw, pitch, jump: inp.jump, crouch: inp.crouch, sprint: sprinting, scoped };
   // spread is judged on the state the shot leaves from
   const moving = Math.hypot(move.vx, move.vz) > 0.5;
-  const spread = spreadOf(w, { moving, air: !move.ground, crouch: move.crouch, scoped });
+  const spread = spreadOf(w, { moving, sprint: isSprinting(move, sprinting), air: !move.ground, crouch: move.crouch, scoped });
   stepMove(move, mi, DT);
   tickWeapons(w, DT, scoped && inp.breath);
   if (inp.reload) startReload(w);
   const weapon = w.cur;
   let fired = false;
-  if (inp.fire && !sprinting && !move.mantle && !move.ladder && canFire(w)) {
+  // firing while sprinting is allowed, with a wide spread (the user's decision, 2026-10-29)
+  if (inp.fire && !move.mantle && !move.ladder && canFire(w)) {
     fire(w);
     fired = true;
   }

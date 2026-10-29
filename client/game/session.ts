@@ -8,7 +8,7 @@ import type { Vec3 } from '../../shared/map/geom';
 import type { BodySnap, Snapshot } from '../../shared/net/snapshot';
 import { BIT, WEAPON_CODE, type PackedInput, type RankRow, type S2C } from '../../shared/protocol';
 import { rayWorld } from '../../shared/sim/collide';
-import type { GameEvent, PlayerInput } from '../../shared/sim/game';
+import { isSprinting, type GameEvent, type PlayerInput } from '../../shared/sim/game';
 import { eyeOf, lookDir } from '../../shared/sim/move';
 import { spreadDir, spreadOf } from '../../shared/sim/weapons';
 import type { Net } from '../net';
@@ -291,7 +291,8 @@ export class GameView {
     const clicks = i.takeClicks();
     if (clicks > 0 && w && this.predict.move && on) {
       const m = this.predict.move;
-      const spread = spreadOf(w, { moving: Math.hypot(m.vx, m.vz) > 0.5, air: !m.ground, crouch: m.crouch, scoped: this.predict.scoped });
+      const sprint = isSprinting(m, inp.sprint && mz > 0 && !scope);
+      const spread = spreadOf(w, { moving: Math.hypot(m.vx, m.vz) > 0.5, sprint, air: !m.ground, crouch: m.crouch, scoped: this.predict.scoped });
       const sw = this.sway();
       const zero = w.cur === 'sniper' ? ZERO : 0;
       const aim = lookDir(this.yaw + sw.yaw, this.pitch + sw.pitch + zero);
@@ -442,7 +443,8 @@ export class GameView {
     const rankRow = this.rank[myRank];
     const width = this.container.clientWidth;
     const m = p.move;
-    const spread = w && m ? spreadOf(w, { moving: Math.hypot(m.vx, m.vz) > 0.5, air: !m.ground, crouch: m.crouch, scoped: p.scoped }) : 0;
+    const sprint = !!m && isSprinting(m, i.active && i.is(KEYS.sprint) && i.is(KEYS.forward) && !p.scoped);
+    const spread = w && m ? spreadOf(w, { moving: Math.hypot(m.vx, m.vz) > 0.5, sprint, air: !m.ground, crouch: m.crouch, scoped: p.scoped }) : 0;
     const spreadPx = (Math.tan((spread * Math.PI) / 180) / tanH) * (width / 2);
     let center = '';
     if (mine?.phase === 'dropping') center = '空投中…';

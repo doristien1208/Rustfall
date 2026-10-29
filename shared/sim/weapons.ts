@@ -67,9 +67,9 @@ export function switchTo(w: WeaponState, id: WeaponId): void {
 }
 
 /** Half-angle of the cone shots land in, degrees. */
-export function spreadOf(w: WeaponState, st: { moving: boolean; air: boolean; crouch: boolean; scoped: boolean }): number {
-  if (w.cur === 'sniper') return st.scoped ? S.scopedSpread : S.hipSpread;
-  let s = P.spread + w.bloom + (st.moving ? P.spreadMove : 0) + (st.air ? P.spreadAir : 0);
+export function spreadOf(w: WeaponState, st: { moving: boolean; sprint: boolean; air: boolean; crouch: boolean; scoped: boolean }): number {
+  if (w.cur === 'sniper') return st.scoped ? S.scopedSpread : st.sprint ? S.sprintSpread : S.hipSpread;
+  let s = P.spread + w.bloom + (st.sprint ? P.spreadSprint : st.moving ? P.spreadMove : 0) + (st.air ? P.spreadAir : 0);
   if (st.crouch) s *= P.crouchFactor;
   return s;
 }
