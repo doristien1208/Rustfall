@@ -22,10 +22,11 @@ afterEach(() => {
   while (cleanups.length) cleanups.pop()!();
 });
 
-async function start(graceMs = 50) {
+/** A test server; computer enemies are off unless asked for (they would shoot the test players). */
+async function start(graceMs = 50, bots = 0) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rustfall-'));
   const file = path.join(dir, 'records.json');
-  const { server, hub } = createApp(null, { recordsFile: file, graceMs });
+  const { server, hub } = createApp(null, { recordsFile: file, graceMs, bots });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
   cleanups.push(() => {
@@ -132,8 +133,8 @@ describe('websocket round', () => {
     expect(hub.health().playing).toBe(0);
   }, 20000);
 
-  it('four players running and shooting keep each tick well under 8 ms', async () => {
-    const { port, hub } = await start();
+  it('four players and ten computer enemies keep each tick well under 8 ms', async () => {
+    const { port, hub } = await start(50, RULES.bots.count);
     const cs: Client[] = [];
     for (let i = 0; i < 4; i++) {
       const c = await client(port, `跑者${i}`);
@@ -153,7 +154,7 @@ describe('websocket round', () => {
       await sleep(1000 / 60);
     }
     const t = hub.health().tickMs;
-    console.log('tick ms (4 players):', JSON.stringify(t));
+    console.log('tick ms (4 players + 10 bots):', JSON.stringify(t));
     expect(t.avg).toBeLessThan(8);
     expect(t.p99).toBeLessThan(8);
   }, 20000);

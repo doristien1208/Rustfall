@@ -4,6 +4,7 @@
 import { SNAP_EVERY, TICK_HZ, TICK_MS } from '../shared/constants';
 import { encodeBodies, encodeSelf, joinSnapshot } from '../shared/net/snapshot';
 import type { PackedInput, S2C } from '../shared/protocol';
+import { BotDirector } from '../shared/sim/bot';
 import { Game, type Player } from '../shared/sim/game';
 import type { Session } from './hub';
 import { unpackInput } from './validate';
@@ -11,13 +12,20 @@ import { unpackInput } from './validate';
 export class Room {
   readonly game = new Game();
   readonly members = new Map<number, Session>(); // by player id
+  /** The computer enemies, spawned with the room (企劃 三: the first player builds the scene). */
+  readonly bots: BotDirector;
   private timer: NodeJS.Timeout | null = null;
   private last = 0;
   private acc = 0;
   /** Simulation cost, for /healthz and the M1 gate (企劃 十一: a tick within 8 ms). */
   readonly perf = { samples: 0, total: 0, recent: new Float64Array(600), idx: 0 };
 
-  constructor(private readonly now: () => number = () => performance.now()) {}
+  constructor(
+    private readonly now: () => number = () => performance.now(),
+    bots?: number,
+  ) {
+    this.bots = new BotDirector(this.game, { count: bots, seed: Date.now() });
+  }
 
   start(): void {
     this.last = this.now();
@@ -94,8 +102,10 @@ export class Room {
   stepOnce(): void {
     const t0 = performance.now();
     const g = this.game;
+    this.bots.update();
     g.step();
     const ev = g.drainEvents();
+    this.bots.hear(ev);
     if (ev.length) this.broadcast({ t: 'ev', tick: g.tick, ev });
     if (g.rankDirty) {
       g.rankDirty = false;

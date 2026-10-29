@@ -1,5 +1,5 @@
 /** Shown on the entry screen and in /healthz; bump it with package.json for each release. */
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 /** The test machine runs this game on 3200 (confirmed by the user, 2026-10-28). */
 export const DEFAULT_PORT = 3200;
@@ -101,6 +101,37 @@ export const RULES = {
       breath: 2,
       maxRange: 600,
     },
+  },
+  /** Computer enemies (企劃 五). */
+  bots: {
+    count: 10,
+    respawn: 10,
+    /** Respawn at least this far from every player, out of their sight. */
+    spawnAway: 40,
+    name: '電腦敵人',
+    sight: { fov: 110, range: 120 },
+    /** Seconds of looking before a glimpse is confirmed: near and moving fast, far or still slow. */
+    confirm: { near: 0.4, far: 1.5, crouch: 1.4, still: 1.2 },
+    hearing: { pistol: 80, sniper: 150, sprint: 15, walk: 6 },
+    memory: 10,
+    searchFor: 8,
+    reaction: [0.5, 0.9],
+    /** Aim error: normal, sd = base + per (m/s of the target's sideways speed) degrees; shrinks per shot. */
+    aim: { base: 2.5, perSpeed: 0.4, shrink: 0.85, min: 1.2, resetMove: 3 },
+    /** Through the scope the base error is this fraction of the above (a rested rifle). */
+    scopedAim: 0.5,
+    /** Use the sniper beyond this distance, the pistol within. */
+    sniperFrom: 30,
+    scopeBeforeFire: 1.2,
+    /** Sniper distance estimate error, a fraction either way. */
+    rangeError: 0.15,
+    /** Peek from cover for this long, then hide for that long. */
+    peek: [1.5, 3],
+    hide: [1, 2],
+    retreatBelow: 30,
+    /** Seconds between pistol shots (they do not fire at the weapon's full rate). */
+    pistolPace: [0.25, 0.45],
+    turnRate: 6, // radians per second
   },
   /** Server rewinds targets by at most this much when checking a shot (企劃 二). */
   maxRewind: 0.2,

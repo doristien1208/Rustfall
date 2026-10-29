@@ -404,7 +404,7 @@ export class GameView {
         this.figures.set(b.id, f);
         this.scene.add(f.root);
       }
-      f.update(b, dt);
+      f.update(b, dt, this.camera.position);
     }
     for (const [id, f] of this.figures) {
       if (!bodies.some((b) => b.id === id)) {

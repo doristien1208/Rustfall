@@ -228,6 +228,22 @@ function grip(t: Template, clips: THREE.AnimationClip[], clipName: string, twoHa
   return hand.matrixWorld.clone().invert().multiply(world);
 }
 
+/** The scope's glint (企劃 五: a computer sniper's lens flashes while it aims, a warning to the player). */
+const GLINT = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)');
+  r.addColorStop(0.2, 'rgba(255,240,200,0.9)');
+  r.addColorStop(1, 'rgba(255,220,150,0)');
+  g.fillStyle = r;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false, fog: false });
+})();
+
 const PARACHUTE = new THREE.MeshStandardMaterial({ color: '#b9a57e', side: THREE.DoubleSide, roughness: 0.9 });
 const CHUTE_GEO = new THREE.SphereGeometry(2.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.6);
 
@@ -269,6 +285,7 @@ export class Figure {
   private readonly hand: THREE.Object3D;
   private readonly guns: Record<WeaponId, THREE.Object3D>;
   private readonly chute: THREE.Mesh;
+  private readonly glint = new THREE.Sprite(GLINT);
   private last: { x: number; z: number } | null = null;
   private speed = 0;
   private fireUntil = 0;
@@ -298,6 +315,10 @@ export class Figure {
     this.chute = new THREE.Mesh(CHUTE_GEO, PARACHUTE);
     this.chute.position.y = 4.5;
     this.root.add(this.chute);
+    // on the scope's front lens: back from the muzzle, above the barrel
+    this.glint.position.copy(muzzles.sniper).add(new THREE.Vector3(0, 0.07, 0.55));
+    this.glint.visible = false;
+    this.guns.sniper.add(this.glint);
   }
 
   /** Where the gun in its hands points from (world), or null when no gun shows. */
@@ -316,7 +337,8 @@ export class Figure {
     this.fireUntil = performance.now() + 250;
   }
 
-  update(b: BodySnap, dt: number): void {
+  /** `viewer`: the camera, for the scope glint (it shows only to someone in front of the scope). */
+  update(b: BodySnap, dt: number, viewer?: THREE.Vector3): void {
     this.root.visible = b.phase === 'alive' || b.phase === 'dropping' || b.phase === 'dead';
     if (!this.root.visible) {
       this.last = null;
@@ -335,6 +357,21 @@ export class Figure {
     const weapon = b.weapon as WeaponId;
     this.animate(b, weapon);
     for (const w of ['sniper', 'pistol'] as const) this.guns[w].visible = w === weapon && b.phase !== 'dropping';
+    this.glint.visible = false;
+    if (b.bot && b.scoped && b.phase === 'alive' && viewer) {
+      const fx = -Math.sin(b.yaw);
+      const fz = -Math.cos(b.yaw);
+      const dx = viewer.x - b.x;
+      const dz = viewer.z - b.z;
+      const facing = (fx * dx + fz * dz) / (Math.hypot(dx, dz) || 1);
+      if (facing > 0.85) {
+        // brighter the straighter it points at the viewer, with a slow flicker
+        const k = (facing - 0.85) / 0.15;
+        this.glint.visible = true;
+        this.glint.material.opacity = 1;
+        this.glint.scale.setScalar(0.012 + 0.02 * k * (0.8 + 0.2 * Math.sin(performance.now() / 90)));
+      }
+    }
 
     this.mixer.update(dt);
     if (b.phase === 'alive') this.aim(b.pitch, b.yaw);

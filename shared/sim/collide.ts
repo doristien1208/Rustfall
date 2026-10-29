@@ -141,5 +141,26 @@ export function rayWorld(a: Vec3, b: Vec3): { t: number; shape: Shape } | null {
   return best;
 }
 
+/** Foliage: blocks sight, not bullets. */
+const SIGHT_ONLY = SHAPES.filter((s) => s.soft && s.opaque).map((s) => {
+  const [minX, minZ, maxX, maxZ] = footprint(s);
+  const y0 = bottom(s);
+  return { s, minX, minZ, maxX, maxZ, y0, y1: y0 + s.h };
+});
+
+/** Can an eye at a see the point b (walls, props and foliage block it)? */
+export function sightClear(a: Vec3, b: Vec3): boolean {
+  if (rayWorld(a, b)) return false;
+  const minX = Math.min(a.x, b.x);
+  const maxX = Math.max(a.x, b.x);
+  const minZ = Math.min(a.z, b.z);
+  const maxZ = Math.max(a.z, b.z);
+  for (const sol of SIGHT_ONLY) {
+    if (sol.maxX < minX || sol.minX > maxX || sol.maxZ < minZ || sol.minZ > maxZ) continue;
+    if (segmentEnter(a, b, sol.s) !== null) return false;
+  }
+  return true;
+}
+
 /** Stand-in shape for hits on the ground plane. */
 export const GROUND: Shape = { shape: 'box', id: 'ground', kind: 'rubble', x: 0, z: 0, w: MAP_HALF * 2, d: MAP_HALF * 2, h: 0, opaque: true };

@@ -207,6 +207,20 @@ export class Game {
     return true;
   }
 
+  /** Puts a computer enemy straight on the ground (they do not air-drop), full health and ammo. */
+  spawnAt(p: Player, x: number, z: number, yaw: number): void {
+    p.phase = 'alive';
+    p.hp = RULES.hp;
+    p.weapons = newWeapons();
+    p.move = newMoveState(x, 0, z);
+    p.yaw = yaw;
+    p.pitch = 0;
+    p.scoped = false;
+    p.inputs = [];
+    p.drop = null;
+    p.shieldUntil = 0;
+  }
+
   invulnerable(p: Player): boolean {
     return p.phase !== 'alive' || this.tick < p.shieldUntil;
   }

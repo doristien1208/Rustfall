@@ -47,6 +47,8 @@ export class Session {
 export interface HubOptions {
   recordsFile: string;
   graceMs?: number;
+  /** Computer enemies in the room (default RULES.bots.count; tests turn them off). */
+  bots?: number;
 }
 
 export class Hub {
@@ -55,7 +57,7 @@ export class Hub {
   private sessions = new Map<string, Session>(); // by token
   private readonly graceMs: number;
 
-  constructor(opts: HubOptions) {
+  constructor(private readonly opts: HubOptions) {
     this.records = new Records(opts.recordsFile);
     this.graceMs = opts.graceMs ?? RULES.disconnectGrace * 1000;
   }
@@ -167,7 +169,7 @@ export class Hub {
       }
     } else {
       // first player in: build the scene
-      this.room = new Room();
+      this.room = new Room(undefined, this.opts.bots);
       this.room.start();
       log('遊戲房已建立');
     }
