@@ -87,6 +87,8 @@ export class GameView {
   /** The map's changeable things: explosives gone, health packs lying about (and their meshes). */
   private readonly gone = new Set<number>();
   private readonly packs = new Map<number, { pack: PackState; mesh: THREE.Object3D | null }>();
+  /** Light props as the server last sent them, and as drawn (eased towards that). */
+  private readonly props = new Map<number, { target: THREE.Vector3; turn: THREE.Quaternion; pos: THREE.Vector3; q: THREE.Quaternion }>();
   private killedBy: { name: string | null; how: string } | null = null;
   private dropSent = false;
   private menuOpen = false;
@@ -301,6 +303,15 @@ export class GameView {
 
   private onSnapshot(s: Snapshot, at: number): void {
     this.playback.observe(s.tick, at);
+    for (const p of s.props) {
+      const target = new THREE.Vector3(p.x, p.y, p.z);
+      const turn = new THREE.Quaternion(p.qx, p.qy, p.qz, p.qw).normalize();
+      const cur = this.props.get(p.id);
+      if (cur) {
+        cur.target.copy(target);
+        cur.turn.copy(turn);
+      } else this.props.set(p.id, { target, turn, pos: target.clone(), q: turn.clone() });
+    }
     this.snaps.push(s);
     if (this.snaps.length > 40) this.snaps.shift();
     const body = s.bodies.find((b) => b.id === this.me);
@@ -599,6 +610,14 @@ export class GameView {
     }
 
     if (!this.world) return;
+    // light props: ease towards where the server has them (snapshots come 30 times a second)
+    const k = 1 - Math.exp(-dt * 18);
+    for (const [id, p] of this.props) {
+      if (p.pos.distanceToSquared(p.target) < 1e-8 && p.q.angleTo(p.turn) < 1e-4) continue;
+      p.pos.lerp(p.target, k);
+      p.q.slerp(p.turn, k);
+      this.world.moveProp(id, p.pos, p.q);
+    }
     this.world.update(this.camera.position);
     if (this.governor.frame(dt * 1000)) this.renderer.setPixelRatio(this.pixelRatio());
     if (this.governor.dropShadows && this.world.sun.castShadow) this.world.setShadows(false);

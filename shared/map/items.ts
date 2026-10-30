@@ -61,3 +61,32 @@ export const PACK_SPOTS: readonly PackSpot[] = [
   { x: 116, y: 0, z: -105, cabinet: false },
   { x: -20, y: 0, z: 116, cabinet: false },
 ];
+
+/** A light prop the server's physics moves (企劃 七): pushed by bodies, knocked by bullets and blasts. */
+export interface LightProp {
+  id: number;
+  /** Index in PROPS (the client draws it there until it moves). */
+  placement: number;
+  model: string;
+  x: number;
+  y: number;
+  z: number;
+  rot: number;
+  /** Half size of its box (metres, x y z in its own frame; the model's origin is its bottom). */
+  half: [number, number, number];
+  mass: number;
+  /** Stops bullets (wood, rubber); cardboard lets them through. */
+  stops: boolean;
+}
+
+const LIGHT: Record<string, { half: [number, number, number]; mass: number; stops: boolean }> = {
+  cardboard_box_01: { half: [0.194, 0.171, 0.258], mass: 2, stops: false },
+  wooden_crate_01: { half: [0.413, 0.175, 0.205], mass: 9, stops: true },
+  old_tyre: { half: [0.3, 0.3, 0.083], mass: 9, stops: true },
+};
+
+export const LIGHT_PROPS: readonly LightProp[] = PROPS.flatMap((p, placement) => {
+  const l = LIGHT[p.model];
+  if (!l) return [];
+  return [{ id: 0, placement, model: p.model, x: p.x, y: p.y, z: p.z, rot: p.rot, half: l.half.map((v) => v * p.scale) as [number, number, number], mass: l.mass, stops: l.stops }];
+}).map((p, id) => ({ ...p, id }));

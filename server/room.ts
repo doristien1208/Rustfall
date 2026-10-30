@@ -2,11 +2,12 @@
 // Runs the simulation at 60 Hz and streams snapshots at 30 Hz.
 
 import { SNAP_EVERY, TICK_HZ, TICK_MS } from '../shared/constants';
-import { encodeBodies, encodeSelf, joinSnapshot } from '../shared/net/snapshot';
+import { encodeBodies, encodeProps, encodeSelf, joinSnapshot } from '../shared/net/snapshot';
 import type { PackedInput, S2C } from '../shared/protocol';
 import { BotDirector } from '../shared/sim/bot';
 import { Game, type Player } from '../shared/sim/game';
 import type { Session } from './hub';
+import { Physics } from './physics';
 import { unpackInput } from './validate';
 
 export class Room {
@@ -14,6 +15,8 @@ export class Room {
   readonly members = new Map<number, Session>(); // by player id
   /** The computer enemies, spawned with the room (企劃 三: the first player builds the scene). */
   readonly bots: BotDirector;
+  /** Light props (null if the physics engine failed to load: the room works without them). */
+  readonly physics: Physics | null;
   private timer: NodeJS.Timeout | null = null;
   private last = 0;
   private acc = 0;
@@ -24,6 +27,8 @@ export class Room {
     private readonly now: () => number = () => performance.now(),
     bots?: number,
   ) {
+    this.physics = Physics.create();
+    this.game.props = this.physics;
     this.bots = new BotDirector(this.game, { count: bots, seed: Date.now() });
   }
 
@@ -36,6 +41,7 @@ export class Room {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.physics?.free();
   }
 
   add(s: Session): Player {
@@ -113,7 +119,9 @@ export class Room {
     }
     if (g.tick % SNAP_EVERY === 0) {
       const bodies = encodeBodies(g);
-      for (const [id, s] of this.members) s.sendBinary(joinSnapshot(bodies, encodeSelf(g, g.players.get(id) ?? null, TICK_HZ)));
+      // moving props every snapshot, every prop that ever moved once a second (for new arrivals)
+      const props = encodeProps(this.physics?.snapshot(g.tick % (SNAP_EVERY * 30) === 0) ?? []);
+      for (const [id, s] of this.members) s.sendBinary(joinSnapshot(bodies, encodeSelf(g, g.players.get(id) ?? null, TICK_HZ), props));
     }
     const dt = performance.now() - t0;
     this.perf.samples++;

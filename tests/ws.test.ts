@@ -8,6 +8,7 @@ import { RULES } from '../shared/constants';
 import { decodeSnapshot, type Snapshot } from '../shared/net/snapshot';
 import type { C2S, S2C } from '../shared/protocol';
 import { createApp } from '../server/app';
+import { physicsReady } from '../server/physics';
 
 interface Client {
   ws: WebSocket;
@@ -24,6 +25,7 @@ afterEach(() => {
 
 /** A test server; computer enemies are off unless asked for (they would shoot the test players). */
 async function start(graceMs = 50, bots = 0) {
+  await physicsReady;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rustfall-'));
   const file = path.join(dir, 'records.json');
   const { server, hub } = createApp(null, { recordsFile: file, graceMs, bots });

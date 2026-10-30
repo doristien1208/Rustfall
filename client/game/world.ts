@@ -8,11 +8,13 @@ import { InstancedMesh2 } from '@three.ez/instanced-mesh';
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { bottom, type Shape } from '../../shared/map/geom';
+import { LIGHT_PROPS } from '../../shared/map/items';
 import { HOLES, LADDERS, MAP_HALF, PROPS, SHAPES, ZONES } from '../../shared/map/layout';
 import type { Assets } from './assets';
 import type { Preset } from './quality';
 
 export const SKY = '#b9c1c4';
+const LIGHT_MODELS = new Set(LIGHT_PROPS.map((p) => p.model));
 const SUN_DIR = new THREE.Vector3(-0.45, 0.8, -0.38).normalize();
 
 export interface World {
@@ -25,6 +27,8 @@ export interface World {
   setShadows(on: boolean): void;
   /** Blackens a placed prop (an explosive that blew up: its burnt shell stays). */
   charProp(placement: number): void;
+  /** Puts a light prop (by its LIGHT_PROPS id) where the server's physics has it: box centre and turn. */
+  moveProp(id: number, centre: THREE.Vector3, turn: THREE.Quaternion): void;
   stats: { windows: number; props: number; trees: number };
 }
 
@@ -475,7 +479,8 @@ export async function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRender
       o.quaternion.setFromAxisAngle(up, p.rot);
       o.scale.setScalar(p.scale);
     });
-    mesh.computeBVH();
+    // light props move, so they keep plain per-instance culling instead of a BVH built once
+    if (!LIGHT_MODELS.has(model)) mesh.computeBVH();
     list.forEach((p, id) => instanceOf.set(PROPS.indexOf(p), { mesh, id }));
     mesh.castShadow = !assets.manifest.models[model]!.alpha || model.startsWith('shrub');
     mesh.receiveShadow = true;
@@ -502,6 +507,15 @@ export async function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRender
     charProp(placement) {
       const at = instanceOf.get(placement);
       at?.mesh.setColorAt(at.id, new THREE.Color('#1c1814'));
+    },
+    moveProp(id, centre, turn) {
+      const lp = LIGHT_PROPS[id];
+      const at = lp && instanceOf.get(lp.placement);
+      if (!lp || !at) return;
+      // the model's origin is its bottom: half its height down from the box's centre, in its own frame
+      const down = new THREE.Vector3(0, -lp.half[1], 0).applyQuaternion(turn);
+      const scale = PROPS[lp.placement]!.scale;
+      at.mesh.setMatrixAt(at.id, new THREE.Matrix4().compose(centre.clone().add(down), turn, new THREE.Vector3(scale, scale, scale)));
     },
     stats: { windows: windows.length, props: PROPS.length, trees: canopies.length },
   };

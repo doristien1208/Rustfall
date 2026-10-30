@@ -39,10 +39,24 @@ export interface SelfSnap {
   opening: number;
 }
 
+/** A light prop's place and turn (sent while it moves, and all of them now and then). */
+export interface PropSnap {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  qx: number;
+  qy: number;
+  qz: number;
+  qw: number;
+}
+
 export interface Snapshot {
   tick: number;
   bodies: BodySnap[];
   self: SelfSnap | null;
+  /** Light props that moved (empty when none did). */
+  props: PropSnap[];
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -116,10 +130,53 @@ export function encodeSelf(game: Game, p: Player | null, tickHz: number): Uint8A
   return new Uint8Array(buf);
 }
 
-export function joinSnapshot(bodies: Uint8Array, self: Uint8Array): Uint8Array {
-  const out = new Uint8Array(bodies.length + self.length);
-  out.set(bodies, 0);
-  out.set(self, bodies.length);
+/** Props block: count, then id, position in centimetres and the quaternion, 15 bytes each. */
+export function encodeProps(list: readonly PropSnap[]): Uint8Array {
+  const n = Math.min(255, list.length);
+  const buf = new ArrayBuffer(1 + n * 15);
+  const v = new DataView(buf);
+  v.setUint8(0, n);
+  let o = 1;
+  const i16 = (x: number) => {
+    v.setInt16(o, Math.max(-32767, Math.min(32767, Math.round(x))), true);
+    o += 2;
+  };
+  for (let k = 0; k < n; k++) {
+    const p = list[k]!;
+    v.setUint8(o++, p.id);
+    i16(p.x * 100);
+    i16(p.y * 100);
+    i16(p.z * 100);
+    for (const q of [p.qx, p.qy, p.qz, p.qw]) i16(q * 32767);
+  }
+  return new Uint8Array(buf);
+}
+
+export function joinSnapshot(...parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+function decodeProps(v: DataView, o: number): PropSnap[] {
+  if (o >= v.byteLength) return [];
+  const n = v.getUint8(o++);
+  const out: PropSnap[] = [];
+  const i16 = () => {
+    const x = v.getInt16(o, true);
+    o += 2;
+    return x;
+  };
+  for (let k = 0; k < n; k++) {
+    const id = v.getUint8(o++);
+    const [x, y, z] = [i16() / 100, i16() / 100, i16() / 100];
+    const [qx, qy, qz, qw] = [i16() / 32767, i16() / 32767, i16() / 32767, i16() / 32767];
+    out.push({ id, x, y, z, qx, qy, qz, qw });
+  }
   return out;
 }
 
@@ -150,7 +207,7 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
     o += 22;
   }
   const id = v.getUint8(o++);
-  if (!id) return { tick, bodies, self: null };
+  if (!id) return { tick, bodies, self: null, props: decodeProps(v, o) };
   const lastSeq = v.getUint32(o, true);
   o += 4;
   const f32 = () => {
@@ -177,6 +234,7 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
   return {
     tick,
     bodies,
+    props: decodeProps(v, o),
     self: {
       id,
       lastSeq,

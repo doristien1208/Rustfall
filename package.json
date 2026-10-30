@@ -18,6 +18,7 @@
     "assets": "node scripts/assets/build.mjs"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
     "@three.ez/instanced-mesh": "^0.3.16",
     "sirv": "^3.0.2",
     "three": "0.186.1",
