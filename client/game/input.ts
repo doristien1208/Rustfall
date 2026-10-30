@@ -13,6 +13,10 @@ export const KEYS = {
   pistol: 'Digit1',
   sniper: 'Digit2',
   rank: 'Tab',
+  /** Use the carried health pack. */
+  use: 'KeyQ',
+  /** Pick up a health pack (held: open its cabinet). */
+  interact: 'KeyE',
 } as const;
 
 export class Input {

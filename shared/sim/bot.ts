@@ -6,6 +6,7 @@
 
 import { DT, RULES, TICK_HZ, type WeaponId } from '../constants';
 import type { Vec3 } from '../map/geom';
+import { EXPLOSIVES } from '../map/items';
 import { sightClear } from './collide';
 import type { Game, GameEvent, Player, PlayerInput } from './game';
 import { isSprinting } from './game';
@@ -154,6 +155,8 @@ export class Brain {
   private streak: { n: number; from: Point } | null = null;
   private crouch = false;
   private reload = false;
+  /** This peek it shoots the explosive by the target instead of the target (企劃 五: 20 %). */
+  private aimBarrel: number | null = null;
   private weapon: WeaponId = 'pistol';
   /** Shot statistics (for the acceptance tests). */
   readonly stats = { shots: 0, confirmed: 0 };
@@ -327,6 +330,12 @@ export class Brain {
     if (lostFor > B.memory) this.lastSeen = null;
     if (this.mode === 'alert' && (g.tick - this.heardTick) / TICK_HZ > 12) this.setMode('patrol');
 
+    // standing in a fire comes first: straight out of it
+    const exit = this.fireExit();
+    if (exit && !this.d.opts.stationary) {
+      this.path = [exit];
+      return;
+    }
     if (this.mode === 'engage') this.planFight(seeTarget);
     else this.planWalk();
   }
@@ -411,7 +420,11 @@ export class Brain {
     // hide, then peek
     if (g.tick >= this.phaseUntil) {
       this.peeking = !this.peeking && !(hurt && this.rand() < 0.5);
-      if (this.peeking) this.peeks++;
+      if (this.peeking) {
+        this.peeks++;
+        const ex = this.explosiveBy(t);
+        this.aimBarrel = ex !== null && this.rand() < B.shootExplosive ? ex : null;
+      }
       this.phaseUntil = g.tick + this.between(this.peeking ? B.peek : hurt ? [3, 5] : B.hide) * TICK_HZ;
     }
     const spot = this.peeking ? this.cover.peek : this.cover.hide;
@@ -430,7 +443,7 @@ export class Brain {
     const te = { x: t.move.x, y: t.move.y + eyeOf(t.move), z: t.move.z };
     const cand = coverNear(here.x, here.z, this.weapon === 'sniper' ? 20 : 14)
       .map(centreOf)
-      .filter((c) => dist2(c, t.move) > 6)
+      .filter((c) => dist2(c, t.move) > 6 && !this.inFire(c))
       .sort((a, b) => this.coverScore(a, t, away) - this.coverScore(b, t, away))
       .slice(0, 16);
     for (const c of cand) {
@@ -444,6 +457,35 @@ export class Brain {
       }
     }
     return null;
+  }
+
+  /** An explosive still standing within 3 m of the player, if any. */
+  private explosiveBy(t: Player): number | null {
+    for (const ex of EXPLOSIVES) {
+      if (!this.d.game.explosiveAlive(ex.id)) continue;
+      if (Math.hypot(ex.x - t.move.x, ex.z - t.move.z) <= B.explosiveNear) return ex.id;
+    }
+    return null;
+  }
+
+  /** Inside a fire: the way out (a free spot beyond its edge, away from its centre), else null. */
+  private fireExit(): Point | null {
+    const m = this.p.move;
+    for (const f of this.d.game.burns) {
+      const d = Math.hypot(m.x - f.x, m.z - f.z);
+      if (d > f.r + 0.5) continue;
+      const ux = d > 0.1 ? (m.x - f.x) / d : 1;
+      const uz = d > 0.1 ? (m.z - f.z) / d : 0;
+      for (const extra of [2, 4, 6]) {
+        const q = { x: f.x + ux * (f.r + extra), z: f.z + uz * (f.r + extra) };
+        if (freeAt(q.x, q.z)) return q;
+      }
+    }
+    return null;
+  }
+
+  private inFire(p: Point): boolean {
+    return this.d.game.burns.some((f) => Math.hypot(p.x - f.x, p.z - f.z) <= f.r + 0.5);
   }
 
   private coverScore(c: Point, t: Player, away: boolean): number {
@@ -543,10 +585,11 @@ export class Brain {
   private fire(inp: PlayerInput, t: Player): void {
     const g = this.d.game;
     const e = this.eye();
-    const chest = { x: t.move.x, y: t.move.y + (t.move.crouch ? 0.75 : 1.2), z: t.move.z };
+    const barrel = this.aimBarrel !== null && this.d.game.explosiveAlive(this.aimBarrel) ? EXPLOSIVES[this.aimBarrel]! : null;
+    const chest = barrel ? { x: barrel.x, y: barrel.y, z: barrel.z } : { x: t.move.x, y: t.move.y + (t.move.crouch ? 0.75 : 1.2), z: t.move.z };
     let aim = { ...chest };
     const d = Math.hypot(chest.x - e.x, chest.y - e.y, chest.z - e.z);
-    if (this.weapon === 'sniper') {
+    if (this.weapon === 'sniper' && !barrel) {
       // lead and drop from an estimated distance (±15 %)
       const est = d * (1 + (this.rand() * 2 - 1) * B.rangeError);
       const tof = est / RULES.weapons.sniper.muzzleSpeed;
@@ -557,7 +600,7 @@ export class Brain {
     const ux = (chest.x - e.x) / (d || 1);
     const uz = (chest.z - e.z) / (d || 1);
     const along = t.move.vx * ux + t.move.vz * uz;
-    const sideways = Math.hypot(t.move.vx - along * ux, t.move.vz - along * uz);
+    const sideways = barrel ? 0 : Math.hypot(t.move.vx - along * ux, t.move.vz - along * uz);
     const k = this.weapon === 'sniper' ? B.scopedAim : 1;
     if (!this.streak || dist2(this.streak.from, t.move) > B.aim.resetMove) this.streak = { n: 0, from: { x: t.move.x, z: t.move.z } };
     // (the scope steadies the base part only: tracking a runner through it is no easier)

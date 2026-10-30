@@ -23,6 +23,8 @@ export interface World {
   update(at: THREE.Vector3): void;
   /** Switches shadows on or off (automatic quality). */
   setShadows(on: boolean): void;
+  /** Blackens a placed prop (an explosive that blew up: its burnt shell stays). */
+  charProp(placement: number): void;
   stats: { windows: number; props: number; trees: number };
 }
 
@@ -136,7 +138,7 @@ function hash(s: string): number {
 const PLASTER = ['#ddd5c6', '#cbc1b0', '#c3c6c2', '#d8c8b0', '#bdb6aa', '#d3cdbf'];
 
 /** Surface material and tint of a shape; null when the shape is drawn some other way. */
-function look(s: Shape): [string, string] | null {
+export function look(s: Shape): [string, string] | null {
   if (s.hidden || s.kind === 'canopy' || s.kind === 'trunk') return null;
   const h = hash(s.id);
   if (s.mat) return [s.mat, s.kind === 'wall' ? '#bdb8ae' : '#ffffff'];
@@ -204,6 +206,13 @@ function subtract(a: Rect, cut: Rect): Rect[] {
   if (cx0 > x0) out.push([x0, mz0, cx0, mz1]);
   if (cx1 < x1) out.push([cx1, mz0, x1, mz1]);
   return out;
+}
+
+/** The ground's surface material at (x, z) (the last patch that covers it). */
+export function groundAt(x: number, z: number): string {
+  let m = 'concrete';
+  for (const g of GROUND) if (x >= g.r[0] && x <= g.r[2] && z >= g.r[1] && z <= g.r[3]) m = g.mat;
+  return m;
 }
 
 function groundPieces(): { r: Rect; mat: string; tint: string }[] {
@@ -451,6 +460,8 @@ export async function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRender
   // props: one InstancedMesh2 per model, three levels of detail, low-detail shadows
   const byModel = new Map<string, (typeof PROPS)[number][]>();
   for (const p of PROPS) byModel.set(p.model, [...(byModel.get(p.model) ?? []), p]);
+  // which mesh and instance draws each placement (by its index in PROPS)
+  const instanceOf = new Map<number, { mesh: InstancedMesh2; id: number }>();
   const propsReady = [...byModel.entries()].map(async ([model, list]) => {
     const [l0, l1, l2] = await Promise.all([0, 1, 2].map((lod) => tick(assets.prop(model, lod))));
     const mesh = new InstancedMesh2(l0!.geometry, l0!.materials, { capacity: list.length });
@@ -465,6 +476,7 @@ export async function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRender
       o.scale.setScalar(p.scale);
     });
     mesh.computeBVH();
+    list.forEach((p, id) => instanceOf.set(PROPS.indexOf(p), { mesh, id }));
     mesh.castShadow = !assets.manifest.models[model]!.alpha || model.startsWith('shrub');
     mesh.receiveShadow = true;
     mesh.name = `prop:${model}`;
@@ -486,6 +498,10 @@ export async function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRender
     },
     setShadows(on) {
       sun.castShadow = on;
+    },
+    charProp(placement) {
+      const at = instanceOf.get(placement);
+      at?.mesh.setColorAt(at.id, new THREE.Color('#1c1814'));
     },
     stats: { windows: windows.length, props: PROPS.length, trees: canopies.length },
   };

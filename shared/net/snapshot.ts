@@ -35,6 +35,8 @@ export interface SelfSnap {
   weapons: WeaponState;
   /** Seconds until a dead player may drop again (0 when they may). */
   respawnIn: number;
+  /** Seconds spent opening a cabinet with a health pack (0 when not). */
+  opening: number;
 }
 
 export interface Snapshot {
@@ -82,7 +84,7 @@ export function encodeSelf(game: Game, p: Player | null, tickHz: number): Uint8A
   if (!p) return new Uint8Array([0]);
   const m = p.move;
   const w = p.weapons;
-  const buf = new ArrayBuffer(1 + 4 + 12 + 12 + 1 + 28 + 1 + 1 + 2 + 20 + 4);
+  const buf = new ArrayBuffer(1 + 4 + 12 + 12 + 1 + 28 + 1 + 1 + 2 + 20 + 1 + 4 + 4 + 4);
   const v = new DataView(buf);
   let o = 0;
   const f32 = (x: number) => {
@@ -107,7 +109,10 @@ export function encodeSelf(game: Game, p: Player | null, tickHz: number): Uint8A
   u8(w.ammo.pistol);
   u8(w.ammo.sniper);
   for (const x of [w.cooldown, w.reload, w.switching, w.bloom, w.breath]) f32(x);
+  u8(w.packs);
+  f32(w.heal);
   f32(p.phase === 'dead' ? Math.max(0, (p.respawnAt - game.tick) / tickHz) : 0);
+  f32(p.opening?.t ?? 0);
   return new Uint8Array(buf);
 }
 
@@ -165,7 +170,10 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
   const cur: WeaponId = v.getUint8(o++) ? 'sniper' : 'pistol';
   const ammo = { pistol: v.getUint8(o++), sniper: v.getUint8(o++) };
   const [cooldown, reload, switching, bloom, breath] = [f32(), f32(), f32(), f32(), f32()];
+  const packs = v.getUint8(o++);
+  const heal = f32();
   const respawnIn = f32();
+  const opening = f32();
   return {
     tick,
     bodies,
@@ -184,8 +192,9 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
         mantle: bits & 4 ? { t: t!, fx: fx!, fy: fy!, fz: fz!, tx: tx!, ty: ty!, tz: tz! } : null,
         ladder: bits & 8 && li ? LADDERS[li - 1]!.id : null,
       },
-      weapons: { cur, ammo, cooldown: cooldown!, reload: reload!, switching: switching!, bloom: bloom!, breath: breath! },
+      weapons: { cur, ammo, cooldown: cooldown!, reload: reload!, switching: switching!, bloom: bloom!, breath: breath!, packs, heal },
       respawnIn,
+      opening,
     },
   };
 }

@@ -83,6 +83,8 @@ export function unpackInput(e: PackedInput): PlayerInput {
     scope: !!(bits & BIT.scope),
     breath: !!(bits & BIT.breath),
     reload: !!(bits & BIT.reload),
+    use: !!(bits & BIT.use),
+    interact: !!(bits & BIT.interact),
     weapon,
     fire: f === 0 ? undefined : { x: f[0], y: f[1], z: f[2], rt: f[3] },
   };

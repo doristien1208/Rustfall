@@ -175,6 +175,7 @@ export class Hub {
     }
     const p = this.room.add(s);
     s.send({ t: 'joined', id: p.id, tick: this.room.game.tick });
+    s.send({ t: 'items', ...this.room.game.itemsState() });
     log(`${s.name} 加入遊戲（${this.room.game.humans.length} 人）`);
     this.lobbyChanged();
   }

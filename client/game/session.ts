@@ -6,9 +6,10 @@ import * as THREE from 'three';
 import { DT, RULES, TICK_HZ, type WeaponId } from '../../shared/constants';
 import type { Vec3 } from '../../shared/map/geom';
 import type { BodySnap, Snapshot } from '../../shared/net/snapshot';
+import { EXPLOSIVES } from '../../shared/map/items';
 import { BIT, WEAPON_CODE, type PackedInput, type RankRow, type S2C } from '../../shared/protocol';
 import { rayWorld } from '../../shared/sim/collide';
-import { isSprinting, type GameEvent, type PlayerInput } from '../../shared/sim/game';
+import { isSprinting, type GameEvent, type KillCause, type PackState, type PlayerInput } from '../../shared/sim/game';
 import { eyeOf, lookDir } from '../../shared/sim/move';
 import { spreadDir, spreadOf } from '../../shared/sim/weapons';
 import type { Net } from '../net';
@@ -37,6 +38,25 @@ const markAngle = (d: number) => Math.atan((dropAt(d) - d * Math.tan(ZERO)) / d)
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const CAUSE_NAME: Record<KillCause, string> = { pistol: RULES.weapons.pistol.name, sniper: RULES.weapons.sniper.name, blast: '爆炸', fire: '燃燒' };
+
+/** A first-aid kit on the ground: a red case with a white cross. */
+function packMesh(): THREE.Object3D {
+  const g = new THREE.Group();
+  const red = new THREE.MeshStandardMaterial({ color: '#b8261d', roughness: 0.55, emissive: '#3a0704' });
+  const white = new THREE.MeshStandardMaterial({ color: '#f2efe8', roughness: 0.6 });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.24), red);
+  box.position.y = 0.07;
+  box.castShadow = true;
+  g.add(box);
+  for (const [w, d] of [[0.16, 0.05], [0.05, 0.16]] as const) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.01, d), white);
+    bar.position.y = 0.145;
+    g.add(bar);
+  }
+  g.rotation.y = 0.4;
+  return g;
+}
 const lerpAngle = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
 export class GameView {
@@ -63,6 +83,10 @@ export class GameView {
   private fade = 0; // simple air drop: black screen 0..1
   private wantWeapon: WeaponId | null = null;
   private reloadPressed = false;
+  private usePressed = false;
+  /** The map's changeable things: explosives gone, health packs lying about (and their meshes). */
+  private readonly gone = new Set<number>();
+  private readonly packs = new Map<number, { pack: PackState; mesh: THREE.Object3D | null }>();
   private killedBy: { name: string | null; how: string } | null = null;
   private dropSent = false;
   private menuOpen = false;
@@ -134,6 +158,8 @@ export class GameView {
     if (this.disposed) return;
     this.view.setEnvironment(this.scene.environment);
     this.world = world;
+    for (const i of this.gone) this.blownUp(i); // explosives that went off while the map loaded
+    this.fx.ambient();
     this.kit = kit;
     this.hud.loading(null);
     if (import.meta.env.DEV) console.info('world', world.stats, 'loaded', (assets.bytes() / 1e6).toFixed(1), 'MB');
@@ -156,6 +182,51 @@ export class GameView {
   onMessage(m: S2C): void {
     if (m.t === 'rank') this.rank = m.rows;
     if (m.t === 'ev') for (const e of m.ev) this.onEvent(e);
+    if (m.t === 'items') {
+      for (const i of m.gone) this.blownUp(i);
+      for (const k of [...this.packs.values()]) this.removePack(k.pack.id);
+      for (const k of m.packs) this.addPack(k);
+      for (const f of m.burns) this.fx.fire({ x: f.x, y: 0, z: f.z }, f.r, f.left);
+    }
+  }
+
+  /** An explosive is gone: its shell is charred (once the world is there to draw it). */
+  private blownUp(i: number): void {
+    this.gone.add(i);
+    const ex = EXPLOSIVES[i];
+    if (ex?.placement !== undefined) this.world?.charProp(ex.placement);
+  }
+
+  private addPack(k: PackState): void {
+    let mesh: THREE.Object3D | null = null;
+    if (!k.cabinet) {
+      mesh = packMesh();
+      mesh.position.set(k.x, k.y, k.z);
+      this.scene.add(mesh);
+    }
+    this.packs.set(k.id, { pack: k, mesh });
+  }
+
+  private removePack(id: number): void {
+    const k = this.packs.get(id);
+    k?.mesh?.removeFromParent();
+    this.packs.delete(id);
+  }
+
+  /** The health pack within reach (the same rule as the server's), if any. */
+  private packNear(): PackState | null {
+    const m = this.predict.move;
+    if (!m) return null;
+    let best: PackState | null = null;
+    let bd: number = RULES.pack.reach;
+    for (const { pack: k } of this.packs.values()) {
+      const d = Math.hypot(k.x - m.x, k.z - m.z);
+      if (d <= bd && Math.abs(k.y - m.y) < 2) {
+        bd = d;
+        best = k;
+      }
+    }
+    return best;
   }
 
   private nameOf(id: number): string {
@@ -171,6 +242,7 @@ export class GameView {
         fig?.fire();
         // drawn from the gun in the figure's hands; the path itself starts at the eye (e.o)
         const muzzle = fig?.muzzle() ?? e.o;
+        this.fx.muzzle(muzzle);
         if (e.w === 'sniper') this.fx.bullet(e.o, e.d, muzzle);
         else this.fx.tracer(muzzle, this.pistolEnd(e.o, e.d));
         break;
@@ -178,6 +250,25 @@ export class GameView {
       case 'impact':
         this.fx.impact(e.p, e.body);
         this.fx.stopNear(e.p);
+        break;
+      case 'boomhit': {
+        const ex = EXPLOSIVES[e.i];
+        if (ex) this.fx.leak({ x: ex.x, y: ex.top - 0.2, z: ex.z }, e.n);
+        break;
+      }
+      case 'explode':
+        this.blownUp(e.i);
+        this.fx.explosion(e.p, e.r);
+        this.fx.fire({ x: e.p.x, y: 0, z: e.p.z }, e.fire + 0.5, RULES.burn.seconds);
+        break;
+      case 'landed': {
+        const b = this.snaps.at(-1)?.bodies.find((x) => x.id === e.id);
+        if (b) this.fx.landing({ x: b.x, y: 0, z: b.z });
+        break;
+      }
+      case 'pack':
+        if (e.taken) this.removePack(e.id);
+        else this.addPack({ id: e.id, x: e.x, y: e.y, z: e.z, cabinet: e.cabinet });
         break;
       case 'hit':
         if (e.by === this.me) this.hud.hit(e.zone === 'head', now);
@@ -192,7 +283,7 @@ export class GameView {
       case 'kill': {
         const killer = this.nameOf(e.by);
         const victim = this.nameOf(e.to);
-        const how = `${RULES.weapons[e.w].name}・${ZONE_NAME[e.zone]}・${e.dist} 公尺`;
+        const how = e.w === 'blast' || e.w === 'fire' ? `${CAUSE_NAME[e.w]}・${e.dist} 公尺` : `${CAUSE_NAME[e.w]}・${ZONE_NAME[e.zone]}・${e.dist} 公尺`;
         this.hud.kill(`<b class="${e.by === this.me ? 'me' : ''}">${esc(killer)}</b> <span class="w">[${how}]</span> <b class="${e.to === this.me ? 'me' : ''}">${esc(victim)}</b>`, now);
         if (e.to === this.me) this.killedBy = { name: killer, how };
         break;
@@ -289,9 +380,12 @@ export class GameView {
       scope,
       breath: scope && i.is(KEYS.sprint),
       reload: this.reloadPressed,
+      use: this.usePressed && !!w && w.packs > 0 && w.heal <= 0 && (this.myBody()?.hp ?? RULES.hp) < RULES.hp,
+      interact: on && i.is(KEYS.interact),
       weapon: this.wantWeapon ?? undefined,
     };
     this.reloadPressed = false;
+    this.usePressed = false;
     const clicks = i.takeClicks();
     if (clicks > 0 && w && this.predict.move && on) {
       const m = this.predict.move;
@@ -339,7 +433,9 @@ export class GameView {
       (inp.sprint ? BIT.sprint : 0) |
       (inp.scope ? BIT.scope : 0) |
       (inp.breath ? BIT.breath : 0) |
-      (inp.reload ? BIT.reload : 0);
+      (inp.reload ? BIT.reload : 0) |
+      (inp.use ? BIT.use : 0) |
+      (inp.interact ? BIT.interact : 0);
     return [inp.seq, inp.mx, inp.mz, inp.yaw, inp.pitch, bits, inp.weapon ? WEAPON_CODE[inp.weapon] : 0, inp.fire ? [inp.fire.x, inp.fire.y, inp.fire.z, inp.fire.rt] : 0];
   }
 
@@ -373,6 +469,7 @@ export class GameView {
     const wheel = i.takeWheel();
     if (wheel) this.wantWeapon = (this.wantWeapon ?? this.predict.weapons?.cur ?? 'pistol') === 'pistol' ? 'sniper' : 'pistol';
     if (i.takePressed(KEYS.reload)) this.reloadPressed = true;
+    if (i.takePressed(KEYS.use)) this.usePressed = true;
     if (i.free && i.takePressed('Escape')) this.openMenu(!this.menuOpen); // test mode has no pointer lock to lose
 
     // fixed steps: predict and send
@@ -459,7 +556,9 @@ export class GameView {
       // the pistol's drift moves the gun (the view stays still)
       drift: sw.view ? { yaw: 0, pitch: 0 } : sw,
     });
-    this.fx.update(dt);
+    this.fx.blood = this.settings.blood;
+    this.fx.follow(this.camera.position);
+    this.fx.update(dt, this.camera, this.container.clientHeight * this.renderer.getPixelRatio());
 
     // HUD
     const myRank = this.rank.findIndex((r) => r.id === this.me);
@@ -488,6 +587,8 @@ export class GameView {
       crossY: sw.view ? 0 : (-Math.tan(sw.pitch) / (tanH / this.camera.aspect)) * (this.container.clientHeight / 2),
       rankText: rankRow ? `第 ${myRank + 1} 名・${rankRow.score} 分` : '',
       center,
+      pack: !!w && w.packs > 0,
+      prompt: this.prompt(),
       marks: this.scopeMarks(),
     });
     this.hud.showRank(i.is(KEYS.rank), this.rank, this.me);
@@ -504,6 +605,19 @@ export class GameView {
     this.renderer.render(this.scene, this.camera);
     this.view.render(this.renderer);
   };
+
+  /** What the line near the centre says: using a pack, opening a cabinet, or how to pick one up. */
+  private prompt(): { text: string; progress: number | null } | null {
+    const w = this.predict.weapons;
+    if (!this.predict.active || !w) return null;
+    if (w.heal > 0) return { text: '使用補血包…', progress: 1 - w.heal / RULES.pack.use };
+    const k = this.packNear();
+    if (!k) return null;
+    if (w.packs >= RULES.pack.carry) return { text: '已帶著補血包（最多 1 個）', progress: null };
+    const opening = this.snaps.at(-1)?.self?.opening ?? 0;
+    if (k.cabinet) return { text: '按住 E 打開櫃子（補血包）', progress: opening > 0 ? Math.min(1, opening / RULES.pack.openCabinet) : null };
+    return { text: '按 E 拿起補血包', progress: null };
+  }
 
   /** Pixels below the scope centre of the 150 m and 200 m marks. */
   private scopeMarks(): { m150: number; m200: number } {
@@ -526,6 +640,7 @@ export class GameView {
     this.camera.rotation.set(this.pitch + (sw.view ? sw.pitch : 0), this.yaw + (sw.view ? sw.yaw : 0), 0);
     const mz = this.view.muzzleWorld(this.camera);
     const muzzle = mz ? { x: mz.x, y: mz.y, z: mz.z } : { x: eye.x, y: eye.y - 0.12, z: eye.z };
+    if (mz) this.fx.muzzle(muzzle);
     if (weapon === 'sniper') this.fx.bullet(eye, d, muzzle);
     else this.fx.tracer(muzzle, this.pistolEnd(eye, d));
   }

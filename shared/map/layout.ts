@@ -62,6 +62,8 @@ export interface Placement {
   /** Turn about the vertical axis, radians (multiples of π/2 for anything that has a collision box). */
   rot: number;
   scale: number;
+  /** Id of its collision box, when it has one. */
+  shape?: string;
 }
 
 /** A rectangle where the ground is open (stairwells down to the tunnel). */
@@ -111,6 +113,8 @@ const PROP_SIZE: Record<string, [number, number, number]> = {
   Barrel_01: [0.56, 0.56, 0.88],
   barrel_03: [0.64, 0.64, 0.93],
   wooden_crate_02: [0.53, 1.17, 0.46],
+  propane_tank: [0.34, 0.34, 0.55],
+  small_lpg_tank: [0.41, 0.41, 0.64],
   drawer_cabinet: [1.14, 0.49, 1.88],
   steel_frame_shelves_01: [1.26, 0.58, 2.46],
   utility_box_01: [0.52, 0.43, 1.12],
@@ -130,6 +134,7 @@ function prop(model: string, x: number, z: number, rot = 0, y = 0, scale = 1): v
   const [w, d] = quarter ? [size[1] * scale, size[0] * scale] : [size[0] * scale, size[1] * scale];
   const b = box(`prop-${model}-${placements.length}`, 'prop', x - w / 2, z - d / 2, x + w / 2, z + d / 2, size[2] * scale, y || undefined);
   b.hidden = true;
+  placements.at(-1)!.shape = b.id;
 }
 
 /** An abandoned car (a covered car model) parked along x (or along z with `alongZ`). */
@@ -434,7 +439,8 @@ export const HOLES: Hole[] = [
   ];
   for (const [i, [x, z]] of barrels.entries()) {
     prop(i % 3 === 0 ? 'barrel_03' : 'Barrel_01', x, z);
-    if (i % 2 === 0) prop(i % 3 === 1 ? 'barrel_03' : 'Barrel_01', x + 0.7, z + 0.2);
+    // every sixth group is two red barrels side by side (one sets the other off)
+    if (i % 2 === 0) prop(i % 3 === 0 ? 'barrel_03' : 'Barrel_01', x + 0.7, z + 0.2);
   }
   // crate stacks
   const crates: [number, number, number][] = [

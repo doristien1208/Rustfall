@@ -19,15 +19,20 @@ export interface WeaponState {
   bloom: number;
   /** Seconds of steady aim left while holding breath (sniper). */
   breath: number;
+  /** Health packs carried (0 or 1). */
+  packs: number;
+  /** Seconds left of using a health pack (0 when not using one). */
+  heal: number;
 }
 
 export const SWITCH_TIME = 0.4;
 
 export function newWeapons(): WeaponState {
-  return { cur: 'pistol', ammo: { pistol: P.magazine, sniper: S.magazine }, cooldown: 0, reload: 0, switching: 0, bloom: 0, breath: S.breath };
+  return { cur: 'pistol', ammo: { pistol: P.magazine, sniper: S.magazine }, cooldown: 0, reload: 0, switching: 0, bloom: 0, breath: S.breath, packs: 0, heal: 0 };
 }
 
-export function tickWeapons(w: WeaponState, dt: number, holdingBreath: boolean): void {
+/** Advances the timers; returns true on the step a health pack finishes being used. */
+export function tickWeapons(w: WeaponState, dt: number, holdingBreath: boolean): boolean {
   w.cooldown = Math.max(0, w.cooldown - dt);
   w.switching = Math.max(0, w.switching - dt);
   w.bloom = Math.max(0, w.bloom - P.spreadRecovery * dt);
@@ -39,10 +44,18 @@ export function tickWeapons(w: WeaponState, dt: number, holdingBreath: boolean):
     }
   }
   w.breath = holdingBreath ? Math.max(0, w.breath - dt) : Math.min(S.breath, w.breath + dt * 0.5);
+  if (w.heal > 0) {
+    w.heal -= dt;
+    if (w.heal <= 0) {
+      w.heal = 0;
+      return true;
+    }
+  }
+  return false;
 }
 
 export function canFire(w: WeaponState): boolean {
-  return w.cooldown <= 0 && w.reload <= 0 && w.switching <= 0 && w.ammo[w.cur] > 0;
+  return w.cooldown <= 0 && w.reload <= 0 && w.switching <= 0 && w.heal <= 0 && w.ammo[w.cur] > 0;
 }
 
 /** Spends a round; starts a reload when the magazine runs dry. */

@@ -36,6 +36,8 @@ export class Hud {
       <div class="rankline" data-k="rankline"></div>
       <div class="feed" data-k="feed"></div>
       <div class="ammo" data-k="ammo"></div>
+      <div class="pack" data-k="pack"></div>
+      <div class="prompt" data-k="prompt"><span data-k="prompttext"></span><i data-k="promptbar"></i></div>
       <div class="center" data-k="center"></div>
       <div class="overlay death" data-k="death"></div>
       <div class="overlay dropmap" data-k="dropmap">
@@ -146,6 +148,7 @@ export class Hud {
       <label>鏡頭震動 <input type="range" min="0" max="1" step="0.05" data-s="shake" value="${s.shake}"><output></output></label>
       <label>空投動畫 <select data-s="dropAnim"><option value="full">完整</option><option value="simple">簡化（淡出淡入）</option></select></label>
       <label class="row"><input type="checkbox" data-s="sprintFov" ${s.sprintFov ? 'checked' : ''}> 衝刺時視野拉伸</label>
+      <label class="row"><input type="checkbox" data-s="blood" ${s.blood ? 'checked' : ''}> 顯示血跡</label>
       <label>畫質 <select data-s="quality"><option value="auto">自動</option><option value="low">低</option><option value="mid">中</option><option value="high">高</option></select></label>
       <p class="sub">畫質在下次進入遊戲時生效。</p>
       <div class="buttons"><button data-a="resume">繼續</button><button data-a="leave" class="danger">離開遊戲（分數寫入戰績）</button></div>
@@ -207,6 +210,10 @@ export class Hud {
       crossY: number;
       rankText: string;
       center: string;
+      /** Carrying a health pack. */
+      pack: boolean;
+      /** A line near the centre (pick up a pack, using one) with a progress bar 0..1, or null. */
+      prompt: { text: string; progress: number | null } | null;
       /** Scope drop marks, pixels below the centre. */
       marks: { m150: number; m200: number };
     },
@@ -217,6 +224,13 @@ export class Hud {
     e.feed!.innerHTML = this.feed.map((f) => `<div>${f.html}</div>`).join('');
     e.ammo!.innerHTML = s.weapon ? `<b>${RULES.weapons[s.weapon].name}</b> ${s.reloading ? '<span class="rl">換彈中</span>' : `${s.ammo} / ${RULES.weapons[s.weapon].magazine}`}` : '';
     e.center!.textContent = s.center;
+    e.pack!.innerHTML = s.pack ? '<b>＋</b> 補血包 <kbd>Q</kbd>' : '';
+    e.prompt!.style.display = s.prompt ? 'block' : 'none';
+    if (s.prompt) {
+      e.prompttext!.textContent = s.prompt.text;
+      e.promptbar!.style.display = s.prompt.progress === null ? 'none' : 'block';
+      if (s.prompt.progress !== null) e.promptbar!.style.width = `${Math.round(s.prompt.progress * 100)}%`;
+    }
     // crosshair: pistol only, hollow, opens with the spread (企劃 九: no centre dot)
     const showCross = s.weapon === 'pistol';
     e.cross!.style.display = showCross ? 'block' : 'none';

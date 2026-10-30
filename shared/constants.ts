@@ -102,6 +102,24 @@ export const RULES = {
       maxRange: 600,
     },
   },
+  /**
+   * Explosives (企劃 七): three hits of any gun set one off; damage falls from `centre` to `edge`
+   * across the radius, a wall in between lets 25 % through; the fire left behind burns for 8 s.
+   */
+  blast: {
+    barrel: { radius: 6, centre: 120, edge: 10, fire: 3 },
+    gas: { radius: 5, centre: 110, edge: 10, fire: 2 },
+    tank: { radius: 10, centre: 150, edge: 15, fire: 6 },
+  },
+  blastHits: 3,
+  blastThroughWall: 0.25,
+  /** A chain reaction waits this long, so it reads as one blast after another. */
+  chainDelay: 0.15,
+  burn: { seconds: 8, perSecond: 10 },
+  /** Light props within this distance of a blast are thrown. */
+  blastPush: 8,
+  /** Health packs (企劃 七): carry one, use it in 1 s (slowed, no firing) for 15 HP. */
+  pack: { carry: 1, use: 1, heal: 15, reach: 1.8, openCabinet: 0.6 },
   /** Computer enemies (企劃 五). */
   bots: {
     count: 10,
@@ -129,6 +147,9 @@ export const RULES = {
     peek: [1.5, 3],
     hide: [1, 2],
     retreatBelow: 30,
+    /** Chance per peek of shooting an explosive within `explosiveNear` m of the player instead. */
+    shootExplosive: 0.2,
+    explosiveNear: 3,
     /** Seconds between pistol shots (they do not fire at the weapon's full rate). */
     pistolPace: [0.25, 0.45],
     turnRate: 6, // radians per second

@@ -1,0 +1,63 @@
+// Things on the map that change during a room's life (企劃 七): explosives that blow up after three
+// hits and never come back, and the health packs (in cabinets or on the ground), which are gone once
+// taken. Both are fixed by the layout; the game keeps their state.
+
+import { RULES } from '../constants';
+import { bottom } from './geom';
+import { PROPS, SHAPES } from './layout';
+
+export type ExplosiveKind = 'barrel' | 'gas' | 'tank';
+
+export interface Explosive {
+  id: number;
+  kind: ExplosiveKind;
+  /** Centre of the body. */
+  x: number;
+  y: number;
+  z: number;
+  /** Top of its collision shape (blasts are measured from just above it). */
+  top: number;
+  /** Id of the collision shape bullets hit. */
+  shape: string;
+  /** For props: the model and its index in PROPS (the client chars it). */
+  model?: string;
+  placement?: number;
+}
+
+/** Explosive models: red barrels and gas bottles; the three chemical tanks are the big fuel tanks. */
+const KIND_OF: Record<string, ExplosiveKind> = { barrel_03: 'barrel', propane_tank: 'gas', small_lpg_tank: 'gas' };
+
+export const EXPLOSIVES: readonly Explosive[] = (() => {
+  const list: Explosive[] = [];
+  PROPS.forEach((p, i) => {
+    const kind = KIND_OF[p.model];
+    const s = p.shape ? SHAPES.find((x) => x.id === p.shape) : undefined;
+    if (!kind || !s) return;
+    list.push({ id: list.length, kind, x: p.x, y: p.y + s.h / 2, z: p.z, top: bottom(s) + s.h, shape: s.id, model: p.model, placement: i });
+  });
+  for (const s of SHAPES) {
+    if (s.kind !== 'tank') continue;
+    list.push({ id: list.length, kind: 'tank', x: s.x, y: bottom(s) + s.h / 2, z: s.z, top: bottom(s) + s.h, shape: s.id });
+  }
+  return list;
+})();
+
+export const EXPLOSIVE_BY_SHAPE = new Map(EXPLOSIVES.map((e) => [e.shape, e]));
+
+export const blastOf = (e: Explosive) => RULES.blast[e.kind];
+
+export interface PackSpot {
+  x: number;
+  y: number;
+  z: number;
+  /** In a cabinet: hold the interact key to open it. */
+  cabinet: boolean;
+}
+
+/** Five in the hall's drawer cabinets, three in corners of the open ground (企劃 七: 8 in all). */
+export const PACK_SPOTS: readonly PackSpot[] = [
+  ...PROPS.filter((p) => p.model === 'drawer_cabinet').map((p) => ({ x: p.x, y: 0.9, z: p.z, cabinet: true })),
+  { x: -113, y: 0, z: -60, cabinet: false },
+  { x: 116, y: 0, z: -105, cabinet: false },
+  { x: -20, y: 0, z: 116, cabinet: false },
+];

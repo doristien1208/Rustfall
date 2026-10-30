@@ -17,10 +17,12 @@ export interface Settings {
   sprintFov: boolean;
   /** Graphics quality; 'auto' lowers the resolution, then shadows, on a slow GPU. */
   quality: Quality;
+  /** Blood mist and stains (企劃 十三: on by default, can be turned off). */
+  blood: boolean;
 }
 
 const KEY = 'rustfall.settings';
-export const DEFAULTS: Settings = { sens: 1, scopeSens: 1, fov: 90, shake: 0.3, dropAnim: 'full', sprintFov: false, quality: 'auto' };
+export const DEFAULTS: Settings = { sens: 1, scopeSens: 1, fov: 90, shake: 0.3, dropAnim: 'full', sprintFov: false, quality: 'auto', blood: true };
 
 export function loadSettings(): Settings {
   try {
@@ -32,6 +34,7 @@ export function loadSettings(): Settings {
     s.shake = clamp(s.shake, 0, 1);
     if (s.dropAnim !== 'simple') s.dropAnim = 'full';
     s.sprintFov = !!s.sprintFov;
+    s.blood = s.blood !== false;
     if (!['auto', 'low', 'mid', 'high'].includes(s.quality)) s.quality = 'auto';
     return s;
   } catch {

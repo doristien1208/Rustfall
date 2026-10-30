@@ -2,12 +2,12 @@
 // (shared/net/snapshot.ts) to stay well under the 30 KB/s per player budget (企劃 十一).
 
 import type { WeaponId, Zone } from './constants';
-import type { GameEvent } from './sim/game';
+import type { GameEvent, ItemsState } from './sim/game';
 
 /** One input step, packed: [seq, mx, mz, yaw, pitch, bits, weapon (0 none, 1 pistol, 2 sniper), fire or 0]. */
 export type PackedInput = [number, number, number, number, number, number, number, [number, number, number, number] | 0];
 
-export const BIT = { jump: 1, crouch: 2, sprint: 4, scope: 8, breath: 16, reload: 32 } as const;
+export const BIT = { jump: 1, crouch: 2, sprint: 4, scope: 8, breath: 16, reload: 32, use: 64, interact: 128 } as const;
 export const WEAPON_CODE: Record<WeaponId, number> = { pistol: 1, sniper: 2 };
 export const CODE_WEAPON: Record<number, WeaponId | undefined> = { 1: 'pistol', 2: 'sniper' };
 
@@ -55,6 +55,8 @@ export type S2C =
   | { t: 'ev'; tick: number; ev: GameEvent[] }
   | { t: 'records'; name: string; rows: RecordRow[] }
   | { t: 'top'; rows: RecordRow[] }
-  | { t: 'pong'; c: number };
+  | { t: 'pong'; c: number }
+  /** The map's changeable things, sent on joining (events keep it up to date after that). */
+  | ({ t: 'items' } & ItemsState);
 
 export type { GameEvent, Zone };

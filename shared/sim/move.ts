@@ -18,6 +18,8 @@ export interface MoveInput {
   jump: boolean;
   crouch: boolean;
   sprint: boolean;
+  /** Using a health pack: walking pace at most crouching speed. */
+  slow?: boolean;
   /** Scoped in with the sniper: slow walk. */
   scoped: boolean;
 }
@@ -168,7 +170,7 @@ export function stepMove(s: MoveState, inp: MoveInput, dt: number): void {
   }
 
   // Walking.
-  const speed = s.crouch ? M.crouch : inp.scoped ? M.scoped : inp.sprint && inp.mz > 0 ? M.sprint : M.walk;
+  const speed = s.crouch || inp.slow ? M.crouch : inp.scoped ? M.scoped : inp.sprint && inp.mz > 0 ? M.sprint : M.walk;
   let wx = b.fx * inp.mz + b.rx * inp.mx;
   let wz = b.fz * inp.mz + b.rz * inp.mx;
   const len = Math.hypot(wx, wz);
