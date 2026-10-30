@@ -1,13 +1,19 @@
 // The map from above, drawn once into a canvas: the small minimap in the corner and the big map the
-// player clicks to choose a drop point (企劃 三). In grays, with everything a drop cannot land on in
-// black (the user's request, 2026-10-31): the same rule as the drop itself, any solid above the
-// ground (roofs, walls, trunks, cars, barrels; the hall but its skylights) and the stairwells.
+// player clicks to choose a drop point (企劃 三). In grays, the forest strip one hatched band, and in
+// black where a drop pick is refused (the user's requests, 2026-10-31): solids above the ground at
+// least DROP_NUDGE m across (roofs, walls, wagons, cars; the hall but its skylights) and the
+// stairwells. Trunks and small things are left out (a pick on one is only moved aside): drawn one by
+// one, the trees and clutter made a field of dots.
 
-import { bottom } from '../../shared/map/geom';
+import { bottom, type Shape } from '../../shared/map/geom';
 import { HOLES, MAP_HALF, SHAPES, TUNNELS, ZONES } from '../../shared/map/layout';
+import { DROP_NUDGE } from '../../shared/sim/game';
 
 const SIZE = MAP_HALF * 2;
 const BLOCKED = '#000000';
+
+/** Big enough to stop a drop pick (anything smaller only moves the drop aside). */
+const blocksDrop = (s: Shape) => !s.soft && bottom(s) + s.h > 0.001 && (s.shape === 'cyl' ? 2 * s.r : Math.max(s.w, s.d)) >= DROP_NUDGE;
 
 /** Draws the whole map into a square canvas of `px` pixels. */
 export function drawMap(px: number): HTMLCanvasElement {
@@ -25,15 +31,23 @@ export function drawMap(px: number): HTMLCanvasElement {
   zone(-MAP_HALF, -MAP_HALF, ZONES.cityEastX, ZONES.forestNorthZ, '#a3a3a3');
   zone(ZONES.cityEastX, -MAP_HALF, ZONES.factoryWestX, ZONES.forestNorthZ, '#8c8c8c');
   zone(ZONES.factoryWestX, -MAP_HALF, MAP_HALF, ZONES.forestNorthZ, '#999999');
-  zone(-MAP_HALF, ZONES.forestNorthZ, MAP_HALF, MAP_HALF, '#858585');
-  // tree canopies only hide what is under them: a faint shade
-  g.fillStyle = 'rgba(40, 40, 40, 0.28)';
-  for (const s of SHAPES) {
-    if (s.kind !== 'canopy' || s.shape !== 'cyl') continue;
+  // the forest strip: one darker band with faint diagonal lines
+  zone(-MAP_HALF, ZONES.forestNorthZ, MAP_HALF, MAP_HALF, '#7d7d7d');
+  const fy0 = Z(ZONES.forestNorthZ);
+  const fy1 = Z(MAP_HALF);
+  g.save();
+  g.beginPath();
+  g.rect(0, fy0, px, fy1 - fy0);
+  g.clip();
+  g.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+  g.lineWidth = 1;
+  for (let x = -(fy1 - fy0); x < px; x += Math.max(5, px / 80)) {
     g.beginPath();
-    g.arc(X(s.x), Z(s.z), Math.max(1, s.r * k), 0, Math.PI * 2);
-    g.fill();
+    g.moveTo(x, fy1);
+    g.lineTo(x + (fy1 - fy0), fy0);
+    g.stroke();
   }
+  g.restore();
   // the culvert under the rail yard (dashed), which can be landed over
   g.setLineDash([4, 3]);
   g.strokeStyle = '#e6e6e6';
@@ -44,10 +58,10 @@ export function drawMap(px: number): HTMLCanvasElement {
     g.stroke();
   }
   g.setLineDash([]);
-  // no landing: every solid above the ground, and the stairwells
+  // no landing: what stops a drop pick, and the stairwells
   g.fillStyle = BLOCKED;
   for (const s of SHAPES) {
-    if (s.soft || bottom(s) + s.h <= 0.001) continue;
+    if (!blocksDrop(s)) continue;
     if (s.shape === 'box') g.fillRect(X(s.x - s.w / 2), Z(s.z - s.d / 2), Math.max(1, s.w * k), Math.max(1, s.d * k));
     else {
       g.beginPath();
