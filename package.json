@@ -1,6 +1,6 @@
 {
   "name": "rustfall",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "rustfall：廢城與廢工廠的第一人稱網頁射擊（狙擊＋手槍），4 名玩家＋10 名電腦",
   "type": "module",
