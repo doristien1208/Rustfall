@@ -29,7 +29,9 @@ export class Room {
   private acc = 0;
   /**
    * Simulation cost, for /healthz and the gates (企劃 十一: a tick within 8 ms): wall time, and the
-   * process's CPU time, which leaves out the moments the system ran something else instead.
+   * process's CPU time, which leaves out the moments the system ran something else instead. Windows
+   * counts CPU time in 15.6 ms steps, so there only the CPU average means something per tick (its
+   * p99 and max read 0 or ~15); on the test machine read the wall time.
    */
   readonly perf = { samples: 0, total: 0, cpuTotal: 0, recent: new Float64Array(600), cpu: new Float64Array(600), idx: 0 };
 
