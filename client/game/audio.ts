@@ -57,9 +57,19 @@ export class Sound {
     this.reverb.connect(this.master);
     this.reverbIn.gain.value = 0.5;
     // browsers start audio only after a click or key press
-    const wake = () => void this.ctx.resume();
-    addEventListener('pointerdown', wake);
-    addEventListener('keydown', wake);
+    addEventListener('pointerdown', this.wake);
+    addEventListener('keydown', this.wake);
+  }
+
+  private readonly wake = () => {
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+  };
+
+  /** Silences everything for good (leaving the game): the beds would otherwise loop on. */
+  dispose(): void {
+    removeEventListener('pointerdown', this.wake);
+    removeEventListener('keydown', this.wake);
+    void this.ctx.close();
   }
 
   setVolume(v: number): void {

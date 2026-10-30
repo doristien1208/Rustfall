@@ -167,7 +167,9 @@ export class GameView {
       (async () => {
         const s = new Sound(assets);
         await s.load();
-        this.sound = s;
+        // left while it loaded: nothing may keep playing
+        if (this.disposed) s.dispose();
+        else this.sound = s;
       })().catch((err) => console.warn('sound failed to load', err)),
     ]);
     await this.view.load(assets, kit);
@@ -191,6 +193,8 @@ export class GameView {
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.net.onSnapshot = () => {};
+    this.sound?.dispose();
+    this.sound = null;
   }
 
   // ---- network --------------------------------------------------------------------------------
