@@ -20,7 +20,8 @@ export const NAME_MAX = 12;
  * place. Lengths in metres, times in seconds, speeds in m/s, angles in degrees.
  */
 export const RULES = {
-  hp: 100,
+  /** Players' health (150 since the user's request, 2026-10-31; computer enemies have `bots.hp`). */
+  hp: 150,
   respawnDelay: 6,
   disconnectGrace: 10,
   drop: {
@@ -140,6 +141,8 @@ export const RULES = {
   supply: { fall: 10, height: 80, packs: [2, 4], open: 1 },
   /** Computer enemies (企劃 五). */
   bots: {
+    /** Their health (players have RULES.hp). */
+    hp: 100,
     count: 10,
     respawn: 10,
     /** Respawn at least this far from every player, out of their sight. */

@@ -55,6 +55,18 @@ describe('navigation', () => {
 });
 
 describe('computer enemies', () => {
+  it('have 100 health, players 150 (as the user asked, 2026-10-31)', () => {
+    const g = new Game();
+    const h = human(g, -64, -23.5);
+    const d = new BotDirector(g, { count: 1, seed: 5 });
+    d.update();
+    g.step();
+    expect(d.brains[0]!.p.phase).toBe('alive');
+    expect(d.brains[0]!.p.hp).toBe(100);
+    expect(h.hp).toBe(150);
+    expect([RULES.bots.hp, RULES.hp]).toEqual([100, 150]);
+  });
+
   it('spawn far from players and out of their sight, and come back 10 s after dying', () => {
     const g = new Game();
     const h = human(g, -64, -23.5);
@@ -123,7 +135,8 @@ describe('computer enemies', () => {
       g.spawnAt(bot.p, -45 - dist, -19, -Math.PI / 2);
       let spotted = -1;
       let killed = -1;
-      for (let i = 0; i < 60 * TICK_HZ && killed < 0; i++) {
+      // (two minutes: at 60 m the sniper needs three hits for a player's 150 health)
+      for (let i = 0; i < 120 * TICK_HZ && killed < 0; i++) {
         g.queueInput(t, idle(t));
         d.update();
         g.step();

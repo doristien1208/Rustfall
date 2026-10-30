@@ -77,9 +77,9 @@ export function landingSpot(x: number, z: number): { x: number; z: number } {
 /** How far a drop may be moved off the picked point without asking (beside a wall or a trunk). */
 export const DROP_NUDGE = 1.5;
 
-/** Most health a body can have: more with a vest on. */
-export function maxHp(p: { vest: boolean }): number {
-  return RULES.hp + (p.vest ? RULES.vest.hp : 0);
+/** Most health a body can have: a player's or a computer enemy's, more with a vest on. */
+export function maxHp(p: { bot: boolean; vest: boolean }): number {
+  return (p.bot ? RULES.bots.hp : RULES.hp) + (p.vest ? RULES.vest.hp : 0);
 }
 
 export type Phase = 'waiting' | 'dropping' | 'alive' | 'dead';
@@ -288,7 +288,7 @@ export class Game {
       yaw: 0,
       pitch: 0,
       scoped: false,
-      hp: RULES.hp,
+      hp: maxHp({ bot, vest: false }),
       weapons: newWeapons(),
       lastSeq: 0,
       inputs: [],
@@ -330,10 +330,10 @@ export class Game {
     const spot = this.landingSpot(x, z);
     p.drop = { ...spot, start: this.tick };
     p.phase = 'dropping';
-    p.hp = RULES.hp;
     p.weapons = newWeapons();
     p.guard = 0;
     p.vest = false;
+    p.hp = maxHp(p);
     p.move = newMoveState(spot.x, RULES.drop.height, spot.z);
     p.scoped = false;
     p.inputs = [];
@@ -344,10 +344,10 @@ export class Game {
   /** Puts a computer enemy straight on the ground (they do not air-drop), full health and ammo. */
   spawnAt(p: Player, x: number, z: number, yaw: number): void {
     p.phase = 'alive';
-    p.hp = RULES.hp;
     p.weapons = newWeapons();
     p.guard = 0;
     p.vest = false;
+    p.hp = maxHp(p);
     p.move = newMoveState(x, 0, z);
     p.yaw = yaw;
     p.pitch = 0;

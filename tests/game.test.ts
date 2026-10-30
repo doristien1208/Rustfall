@@ -74,24 +74,26 @@ describe('air drop', () => {
 });
 
 describe('shooting', () => {
-  it('pistol: three head shots kill at close range and score by zone', () => {
+  it('pistol: head shots kill at close range (four at 150 health) and score by zone', () => {
     const g = new Game();
     const a = g.addPlayer('甲');
     const b = g.addPlayer('乙');
     land(g, a, -64, -23.5);
     land(g, b, -60, -23.5);
     expect(damageOf('pistol', 'head', 4)).toBe(44);
-    for (let i = 0; i < 3; i++) {
+    const n = Math.ceil(RULES.hp / 44);
+    expect(n).toBe(4);
+    for (let i = 0; i < n; i++) {
       shootAt(g, a, b);
       seconds(g, RULES.weapons.pistol.interval + 0.02);
     }
     expect(b.phase).toBe('dead');
     const s = RULES.score;
-    expect(a.stats.score).toBe(3 * s.hit.head + s.killPlayer + s.headshotBonus);
+    expect(a.stats.score).toBe(n * s.hit.head + s.killPlayer + s.headshotBonus);
     expect(a.stats.kills).toBe(1);
     expect(a.stats.headshots).toBe(1);
     expect(b.stats.deaths).toBe(1);
-    expect(a.weapons.ammo.pistol).toBe(RULES.weapons.pistol.magazine - 3);
+    expect(a.weapons.ammo.pistol).toBe(RULES.weapons.pistol.magazine - n);
   });
 
   it('cannot fire faster than the weapon allows', () => {

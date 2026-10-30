@@ -65,7 +65,8 @@ describe('explosives', () => {
     const a = g.addPlayer('甲');
     const b = g.addPlayer('乙');
     land(g, a, pair.x, pair.z + 12);
-    land(g, b, pair.x + 2.5, pair.z);
+    // beside the pair and behind it from a, in the open to both blasts: together they take 150 health
+    land(g, b, pair.x + 0.35, pair.z - 1.6);
     const hpBefore = b.hp;
     for (let k = 0; k < RULES.blastHits; k++) {
       shootAtPoint(g, a, { x: pair.x, y: pair.y, z: pair.z });
