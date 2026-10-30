@@ -3,8 +3,9 @@
 // parachute while dropping, the spine bent to where the body aims.
 //
 // Each clip is split in two: the legs come from the walk/run/crouch clips, the upper body from the
-// gun clips (hold, fire, reload). So a body that walks while shooting shows both, and the gun stays in
-// the hands whatever the legs do.
+// gun clips (hold, rifle shot, reload). So a body that walks while shooting shows both, and the gun
+// stays in the hands whatever the legs do. A pistol shot is a kick of the hand, not its clip: that
+// clip pulls the gun up beside the head for its first 0.7 s, all a 250 ms shot would show.
 
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -22,10 +23,8 @@ interface KindSpec {
   /** Bones bent to the aim. */
   spine: string[];
   hand: string;
-  /** First finger bone of each hand: the palm is half way between it and the wrist. */
+  /** First finger bone of the right hand: the palm is half way between it and the wrist. */
   finger: string;
-  offHand: string;
-  offFinger: string;
   /** Nodes of the source model not to draw (the enemy model's own pistol hangs off its hips). */
   hide: string[];
 }
@@ -38,15 +37,16 @@ const SPECS: Record<Kind, KindSpec> = {
     spine: ['mixamorigSpine1', 'mixamorigSpine2'],
     hand: 'mixamorigRightHand',
     finger: 'mixamorigRightHandIndex1',
-    offHand: 'mixamorigLeftHand',
-    offFinger: 'mixamorigLeftHandIndex1',
     hide: [],
   },
-  bot: { model: 'bot-terrorist', hips: 'hip', upper: 'spine', spine: ['spine', 'chest'], hand: 'R_wrist', finger: 'R_middle1', offHand: 'L_wrist', offFinger: 'L_middle1', hide: ['pistolow'] },
+  bot: { model: 'bot-terrorist', hips: 'hip', upper: 'spine', spine: ['spine', 'chest'], hand: 'R_wrist', finger: 'R_middle1', hide: ['pistolow'] },
 };
 
 const HEIGHT = 1.8;
 const UP = new THREE.Vector3(0, 1, 0);
+/** How long a shot shows (ms), and how far a pistol shot flips the hand up (radians). */
+const SHOT_MS = 250;
+const KICK = 0.3;
 /** Above this speed (m/s) the legs run; above SPRINT the arms run too (gun lowered). */
 const RUN = 3.2;
 const SPRINT = 5.6;
@@ -166,9 +166,14 @@ export class FigureKit {
         upper.set(clip.name, new THREE.AnimationClip(`${clip.name}@upper`, clip.duration, clip.tracks.filter(isUpper)));
         lower.set(clip.name, new THREE.AnimationClip(`${clip.name}@lower`, clip.duration, clip.tracks.filter((t) => !isUpper(t))));
       }
+      // scoped, the rifle is held up on the shot's first frame (its hold is a low ready, pointing aside)
+      for (const half of [upper, lower]) {
+        const shot = half.get('rifle_fire');
+        if (shot) half.set('rifle_aim', stillFrame(shot));
+      }
       const t: Template = { spec, scene, upper, lower, pace, scale, lift: -box.min.y * scale, grips: {} as Record<WeaponId, THREE.Matrix4> };
-      t.grips.sniper = grip(t, g.animations, 'rifle_idle', true);
-      t.grips.pistol = grip(t, g.animations, 'pistol_idle', false);
+      t.grips.sniper = grip(t, g.animations, 'rifle_fire');
+      t.grips.pistol = grip(t, g.animations, 'pistol_idle');
       templates[kind] = t;
     }
     return new FigureKit(templates, guns);
@@ -197,12 +202,24 @@ function stripRootMotion(clip: THREE.AnimationClip, hips: string): number {
   return dist / clip.duration;
 }
 
+/** The first frame of a clip, held. */
+function stillFrame(clip: THREE.AnimationClip): THREE.AnimationClip {
+  const tracks = clip.tracks.map((t) => {
+    const k = t.clone();
+    k.times = k.times.slice(0, 1);
+    k.values = k.values.slice(0, k.getValueSize());
+    return k;
+  });
+  return new THREE.AnimationClip(`${clip.name}@still`, 1, tracks);
+}
+
 /**
- * The gun's pose in the hand's frame, taken from the first frame of the hold clip: the grip sits in
- * the right palm; a rifle points from the right palm to the left one (both hands on it), a pistol
- * straight ahead. Other clips then move the gun with the hand.
+ * The gun's pose in the hand's frame, taken from the first frame of a clip that aims it (the pistol's
+ * hold, the rifle's shot): the grip sits in the right palm and the barrel points straight ahead. Other
+ * clips then move the gun with the hand. (The rifle's hold is a low ready whose palms are no guide:
+ * on the enemy model the left hand hangs below the right, which stood the rifle on its muzzle.)
  */
-function grip(t: Template, clips: THREE.AnimationClip[], clipName: string, twoHanded: boolean): THREE.Matrix4 {
+function grip(t: Template, clips: THREE.AnimationClip[], clipName: string): THREE.Matrix4 {
   const scene = cloneSkinned(t.scene);
   const mixer = new THREE.AnimationMixer(scene);
   const clip = clips.find((c) => c.name === clipName);
@@ -211,16 +228,8 @@ function grip(t: Template, clips: THREE.AnimationClip[], clipName: string, twoHa
   scene.updateMatrixWorld(true);
   const at = (n: string) => scene.getObjectByName(n)!.getWorldPosition(new THREE.Vector3());
   const palm = at(t.spec.hand).lerp(at(t.spec.finger), 0.5);
-  const offPalm = at(t.spec.offHand).lerp(at(t.spec.offFinger), 0.5);
-  const ahead = new THREE.Vector3(0, 0, 1); // Mixamo characters face +z
-  let forward = ahead.clone();
-  if (twoHanded) {
-    const d = offPalm.sub(palm);
-    // only when the left hand is in front of the right one (it holds the fore-end)
-    if (d.length() > 0.15 && d.dot(ahead) > 0) forward = d.normalize();
-  }
-  // gun frame: barrel along -z, so its z axis is -forward
-  const z = forward.clone().negate();
+  // gun frame: barrel along -z, so its z axis points back (Mixamo characters face +z)
+  const z = new THREE.Vector3(0, 0, -1);
   const x = new THREE.Vector3().crossVectors(UP, z).normalize();
   const y = new THREE.Vector3().crossVectors(z, x);
   const world = new THREE.Matrix4().makeBasis(x, y, z).setPosition(palm);
@@ -334,7 +343,7 @@ export class Figure {
 
   /** The body fired: play the shot for a moment. */
   fire(): void {
-    this.fireUntil = performance.now() + 250;
+    this.fireUntil = performance.now() + SHOT_MS;
   }
 
   /** `viewer`: the camera, for the scope glint (it shows only to someone in front of the scope). */
@@ -374,7 +383,10 @@ export class Figure {
     }
 
     this.mixer.update(dt);
-    if (b.phase === 'alive') this.aim(b.pitch, b.yaw);
+    if (b.phase === 'alive') {
+      this.aim(b.pitch, b.yaw);
+      if (weapon === 'pistol') this.kick(b.yaw);
+    }
   }
 
   private animate(b: BodySnap, weapon: WeaponId): void {
@@ -385,16 +397,16 @@ export class Figure {
       return;
     }
     const rifle = weapon === 'sniper';
-    const hold = rifle ? 'rifle_idle' : 'pistol_idle';
+    const hold = rifle ? (b.scoped ? 'rifle_aim' : 'rifle_idle') : 'pistol_idle';
     const moving = this.speed > 0.5;
     // legs: walk, run or crouch at the body's speed; standing still they take the hold pose
     const legs = b.crouch ? 'crouch_walk' : !moving ? hold : this.speed > RUN ? 'rifle_run' : rifle ? 'rifle_walk' : 'pistol_walk';
     const pace = this.t.pace.get(legs) ?? 0;
     const rate = pace > 0.3 ? Math.max(0.5, Math.min(1.8, this.speed / pace)) : b.crouch && !moving ? 0 : 1;
     this.legs.play(legs, rate);
-    // upper body: the shot, the rifle reload, else the gun pose (lowered while sprinting)
+    // upper body: the rifle's shot, the rifle reload, else the gun pose (lowered while sprinting)
     let arms = hold;
-    if (performance.now() < this.fireUntil) arms = rifle ? 'rifle_fire' : 'pistol_fire';
+    if (rifle && performance.now() < this.fireUntil) arms = 'rifle_fire';
     else if (b.reloading && rifle) arms = 'rifle_reload';
     else if (this.speed > SPRINT && !b.crouch) arms = 'rifle_run';
     this.arms.play(arms, arms === 'rifle_run' ? rate : 1);
@@ -414,6 +426,18 @@ export class Figure {
       bone.quaternion.premultiply(q);
       bone.updateMatrixWorld(true);
     }
+  }
+
+  /** A pistol shot: the hand flips the gun up and settles back by the end of the shot. */
+  private kick(yaw: number): void {
+    const left = this.fireUntil - performance.now();
+    if (left <= 0) return;
+    this.model.updateMatrixWorld(true);
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+    const turn = new THREE.Quaternion().setFromAxisAngle(right, (KICK * left) / SHOT_MS);
+    const parent = this.hand.parent!.getWorldQuaternion(new THREE.Quaternion());
+    this.hand.quaternion.premultiply(parent.clone().invert().multiply(turn).multiply(parent));
+    this.hand.updateMatrixWorld(true);
   }
 
   dispose(): void {
