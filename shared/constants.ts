@@ -128,8 +128,12 @@ export const RULES = {
   pack: { use: 1, heal: 15, reach: 1.8, openCabinet: 0.6 },
   /** A shield, switched on from a slot: it stops the next `hits` bullets (not blasts or fire). */
   shield: { hits: 5 },
-  /** A bulletproof vest: worn when picked up, `hp` more health (healed at once too); it falls where its wearer dies. */
-  vest: { hp: 50 },
+  /**
+   * A bulletproof vest: worn when picked up, `hp` more health (healed at once too); it falls where its
+   * wearer dies. Only 20, so a sniper head shot (170) still kills a player wearing one (the user's
+   * decision, 2026-10-31).
+   */
+  vest: { hp: 20 },
   /** A shield or vest spot on the map fills again this long after it is emptied. */
   gearRespawn: 90,
   /**

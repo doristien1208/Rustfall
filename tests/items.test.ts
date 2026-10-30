@@ -9,7 +9,8 @@ import { DROP_POINTS, EXPLOSIVES, GEAR_SPOTS, PACK_SPOTS } from '../shared/map/i
 import { INTERIORS } from '../shared/map/layout';
 import { fits, floorAt } from '../shared/sim/collide';
 import { newMoveState } from '../shared/sim/move';
-import { DROP_NUDGE, Game, landingSpot, type GameEvent, type Player, type PlayerInput } from '../shared/sim/game';
+import { DROP_NUDGE, Game, landingSpot, maxHp, type GameEvent, type Player, type PlayerInput } from '../shared/sim/game';
+import { damageOf } from '../shared/sim/weapons';
 import { freeAt } from '../shared/sim/nav';
 
 let seq = 0;
@@ -222,7 +223,8 @@ describe('items: two slots, shields, vests', () => {
     expect(a.guard).toBe(RULES.shield.hits);
   });
 
-  it('a vest adds 50 to the most health, falls where its wearer dies, and its spot fills again', () => {
+  it('a vest adds 20 to the most health (a sniper head shot still kills), falls where its wearer dies, and its spot fills again', () => {
+    expect(damageOf('sniper', 'head', 100)).toBeGreaterThanOrEqual(maxHp({ bot: false, vest: true }));
     const g = new Game();
     const a = g.addPlayer('甲');
     const spot = GEAR_SPOTS.findIndex((s) => s.kind === 'vest');
