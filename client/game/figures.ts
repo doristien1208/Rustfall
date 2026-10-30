@@ -125,10 +125,12 @@ export class FigureKit {
 
   static async load(assets: Assets): Promise<FigureKit> {
     const [sniperSrc, pistolSrc] = await Promise.all([assets.animated('weapons', 'sniper'), assets.animated('weapons', 'pistol')]);
-    // the sniper file's barrel points +z; the pistol is taken out of its first-person arms
+    // both barrels point +z in their files, so both are turned round; the pistol is taken out of its
+    // first-person arms (its handle is the low part at the back: the hand holds it there; unturned,
+    // it pointed back at its holder's face until v1.0.2)
     const guns: Record<WeaponId, THREE.Group> = {
       sniper: gunFrom(sniperSrc.scene, new THREE.Vector3(0, -0.05, 0.28), true),
-      pistol: gunFrom(pistolSrc.scene.getObjectByName('talon')!, new THREE.Vector3(0, -0.04, 0.02), false),
+      pistol: gunFrom(pistolSrc.scene.getObjectByName('talon')!, new THREE.Vector3(0, -0.05, 0.09), true),
     };
     const templates = {} as Record<Kind, Template>;
     for (const kind of ['player', 'bot'] as const) {
