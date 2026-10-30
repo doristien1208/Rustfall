@@ -19,10 +19,12 @@ export interface Settings {
   quality: Quality;
   /** Blood mist and stains (企劃 十三: on by default, can be turned off). */
   blood: boolean;
+  /** Master volume 0..1. */
+  volume: number;
 }
 
 const KEY = 'rustfall.settings';
-export const DEFAULTS: Settings = { sens: 1, scopeSens: 1, fov: 90, shake: 0.3, dropAnim: 'full', sprintFov: false, quality: 'auto', blood: true };
+export const DEFAULTS: Settings = { sens: 1, scopeSens: 1, fov: 90, shake: 0.3, dropAnim: 'full', sprintFov: false, quality: 'auto', blood: true, volume: 0.8 };
 
 export function loadSettings(): Settings {
   try {
@@ -35,6 +37,7 @@ export function loadSettings(): Settings {
     if (s.dropAnim !== 'simple') s.dropAnim = 'full';
     s.sprintFov = !!s.sprintFov;
     s.blood = s.blood !== false;
+    s.volume = clamp(s.volume, 0, 1);
     if (!['auto', 'low', 'mid', 'high'].includes(s.quality)) s.quality = 'auto';
     return s;
   } catch {

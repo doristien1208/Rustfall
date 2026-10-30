@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { DT, RULES, TICK_HZ, type WeaponId } from '../../shared/constants';
 import type { Vec3 } from '../../shared/map/geom';
 import type { BodySnap, Snapshot } from '../../shared/net/snapshot';
-import { EXPLOSIVES } from '../../shared/map/items';
+import { EXPLOSIVES, LIGHT_PROPS } from '../../shared/map/items';
 import { BIT, WEAPON_CODE, type PackedInput, type RankRow, type S2C } from '../../shared/protocol';
 import { rayWorld } from '../../shared/sim/collide';
 import { isSprinting, type GameEvent, type KillCause, type PackState, type PlayerInput } from '../../shared/sim/game';
@@ -15,6 +15,7 @@ import { spreadDir, spreadOf } from '../../shared/sim/weapons';
 import type { Net } from '../net';
 import { saveSettings, type Settings } from '../settings';
 import { Assets } from './assets';
+import { Sound } from './audio';
 import { Effects } from './effects';
 import { FigureKit, type Figure } from './figures';
 import { Hud, ZONE_NAME } from './hud';
@@ -22,6 +23,7 @@ import { Input, KEYS } from './input';
 import { Minimap } from './minimap';
 import { Playback } from './playback';
 import { Predictor } from './predict';
+import { stepAt, surfaceAt } from './surfaces';
 import { FrameGovernor, presetOf } from './quality';
 import { ViewModel } from './viewmodel';
 import { buildWorld, type World } from './world';
@@ -95,6 +97,13 @@ export class GameView {
   private frameNo = 0;
   private disposed = false;
   private world: World | null = null;
+  private sound: Sound | null = null;
+  /** Distance walked since the last footstep, per body (the player's own included). */
+  private readonly strides = new Map<number, { x: number; z: number; acc: number }>();
+  private wasReloading = false;
+  private lastPhase2 = '';
+  /** When each light prop was last seen moving (a prop that starts moving makes a knock). */
+  private readonly propMoved = new Map<number, number>();
   private kit: FigureKit | null = null;
   private readonly preset;
   private readonly governor: FrameGovernor;
@@ -155,6 +164,11 @@ export class GameView {
         onProgress: (f) => this.hud.loading(f * 0.95),
       }),
       FigureKit.load(assets),
+      (async () => {
+        const s = new Sound(assets);
+        await s.load();
+        this.sound = s;
+      })().catch((err) => console.warn('sound failed to load', err)),
     ]);
     await this.view.load(assets, kit);
     if (this.disposed) return;
@@ -247,25 +261,31 @@ export class GameView {
         this.fx.muzzle(muzzle);
         if (e.w === 'sniper') this.fx.bullet(e.o, e.d, muzzle);
         else this.fx.tracer(muzzle, this.pistolEnd(e.o, e.d));
+        this.shotSound(e.w, muzzle, e.o, e.d);
         break;
       }
       case 'impact':
         this.fx.impact(e.p, e.body);
         this.fx.stopNear(e.p);
+        this.impactSound(e.p, e.body);
         break;
       case 'boomhit': {
         const ex = EXPLOSIVES[e.i];
         if (ex) this.fx.leak({ x: ex.x, y: ex.top - 0.2, z: ex.z }, e.n);
+        if (ex) this.sound?.play('whoosh', { at: { x: ex.x, y: ex.top, z: ex.z }, volume: 0.5 + 0.3 * e.n, rate: 1.6, ref: 4 });
         break;
       }
       case 'explode':
         this.blownUp(e.i);
         this.fx.explosion(e.p, e.r);
+        this.sound?.play('explosion', { at: e.p, volume: 1, ref: 25, late: true, echo: 0.5 });
+        if (this.sound && Math.hypot(e.p.x - this.sound.earAt.x, e.p.z - this.sound.earAt.z) > 80) this.sound.play('thunder', { at: e.p, volume: 0.7, ref: 60, late: true, noOcclusion: true });
         this.fx.fire({ x: e.p.x, y: 0, z: e.p.z }, e.fire + 0.5, RULES.burn.seconds);
         break;
       case 'landed': {
         const b = this.snaps.at(-1)?.bodies.find((x) => x.id === e.id);
         if (b) this.fx.landing({ x: b.x, y: 0, z: b.z });
+        if (b) this.sound?.play('impact_body', e.id === this.me ? { volume: 0.7, rate: 0.7 } : { at: { x: b.x, y: 0.3, z: b.z }, volume: 0.8, rate: 0.7, ref: 5 });
         break;
       }
       case 'pack':
@@ -273,7 +293,11 @@ export class GameView {
         else this.addPack({ id: e.id, x: e.x, y: e.y, z: e.z, cabinet: e.cabinet });
         break;
       case 'hit':
-        if (e.by === this.me) this.hud.hit(e.zone === 'head', now);
+        if (e.by === this.me) {
+          this.hud.hit(e.zone === 'head', now);
+          this.sound?.tick(e.zone === 'head');
+        }
+        if (e.to === this.me) this.sound?.play('impact_body', { volume: 0.6 });
         if (e.to === this.me) {
           const me = this.myBody();
           if (me) {
@@ -304,6 +328,17 @@ export class GameView {
   private onSnapshot(s: Snapshot, at: number): void {
     this.playback.observe(s.tick, at);
     for (const p of s.props) {
+      // a prop that starts moving was knocked: thud, by what it is (full snapshots of still props are not moves)
+      const known = this.props.get(p.id);
+      const moving = !!known && Math.hypot(known.target.x - p.x, known.target.y - p.y, known.target.z - p.z) > 0.02;
+      if (moving) {
+        const last = this.propMoved.get(p.id) ?? -1e9;
+        this.propMoved.set(p.id, at);
+        if (at - last > 600) {
+          const model = LIGHT_PROPS[p.id]?.model;
+          this.sound?.play(model === 'wooden_crate_01' ? 'crate' : model === 'cardboard_box_01' ? 'box' : 'impact_body', { at: { x: p.x, y: p.y, z: p.z }, volume: 0.6, ref: 3, rate: 0.9 + Math.random() * 0.2 });
+        }
+      }
       const target = new THREE.Vector3(p.x, p.y, p.z);
       const turn = new THREE.Quaternion(p.qx, p.qy, p.qz, p.qw).normalize();
       const cur = this.props.get(p.id);
@@ -398,6 +433,8 @@ export class GameView {
     this.reloadPressed = false;
     this.usePressed = false;
     const clicks = i.takeClicks();
+    // an empty gun clicks
+    if (clicks > 0 && w && on && w.ammo[w.cur] === 0 && w.reload <= 0) this.sound?.play('click', { volume: 0.6 });
     if (clicks > 0 && w && this.predict.move && on) {
       const m = this.predict.move;
       const sprint = isSprinting(m, inp.sprint && mz > 0 && !scope);
@@ -619,11 +656,92 @@ export class GameView {
       this.world.moveProp(id, p.pos, p.q);
     }
     this.world.update(this.camera.position);
+    this.sounds(bodies, dt);
     if (this.governor.frame(dt * 1000)) this.renderer.setPixelRatio(this.pixelRatio());
     if (this.governor.dropShadows && this.world.sun.castShadow) this.world.setShadows(false);
     this.renderer.render(this.scene, this.camera);
     this.view.render(this.renderer);
   };
+
+  /** Another body's shot: near and far layers, late by distance, and a crack if it passes close by. */
+  private shotSound(w: WeaponId, at: Vec3, o: Vec3, d: Vec3): void {
+    const s = this.sound;
+    if (!s) return;
+    const ear = s.earAt;
+    const dist = Math.hypot(at.x - ear.x, at.y - ear.y, at.z - ear.z);
+    const near = Math.max(0, Math.min(1, (150 - dist) / 90));
+    if (near > 0) s.play(w, { at, volume: near, ref: 18, late: true, echo: 0.2, rate: 0.96 + Math.random() * 0.08 });
+    if (dist > 60) s.play(w === 'sniper' ? 'sniper_far' : 'pistol', { at, volume: Math.min(1, (dist - 60) / 60) * (w === 'sniper' ? 1 : 0.6), ref: 60, late: true, echo: 0.6, noOcclusion: true, rate: w === 'pistol' ? 0.8 : 1 });
+    // the closest the shot comes to the ears: a whizz if within 3 m (and not fired from right beside)
+    const rx = ear.x - o.x;
+    const ry = ear.y - o.y;
+    const rz = ear.z - o.z;
+    const along = rx * d.x + ry * d.y + rz * d.z;
+    if (along > 8) {
+      const cx = o.x + d.x * along;
+      const cy = o.y + d.y * along;
+      const cz = o.z + d.z * along;
+      if (Math.hypot(cx - ear.x, cy - ear.y, cz - ear.z) < 3) s.play('whizz', { at: { x: cx, y: cy, z: cz }, volume: 0.8, ref: 2, noOcclusion: true });
+    }
+  }
+
+  private impactSound(p: Vec3, body: boolean): void {
+    const s = this.sound;
+    if (!s) return;
+    if (body) {
+      s.play('impact_body', { at: p, volume: 0.5, ref: 4 });
+      return;
+    }
+    const kind = surfaceAt(p).kind;
+    const name = kind === 'metal' ? 'impact_metal' : kind === 'wood' ? 'impact_wood' : 'impact_stone';
+    s.play(name, { at: p, volume: 0.45, ref: 4, rate: 0.9 + Math.random() * 0.2 });
+    if ((kind === 'metal' || kind === 'concrete') && Math.random() < 0.2) s.play('ricochet', { at: p, volume: 0.4, ref: 5 });
+  }
+
+  /** Per frame: the ears, the beds, footsteps of everyone moving, reload sounds, the drop. */
+  private sounds(bodies: BodySnap[], dt: number): void {
+    const s = this.sound;
+    if (!s) return;
+    s.setVolume(this.settings.volume);
+    s.listen(this.camera);
+    const mine = bodies.find((b) => b.id === this.me);
+    s.update(mine?.phase === 'alive' ? mine.hp : null, mine?.phase === 'dropping');
+    // the drop: the canopy opens as the fall starts
+    if (mine && mine.phase !== this.lastPhase2) {
+      if (mine.phase === 'dropping') s.play('chute', { volume: 0.7 });
+      this.lastPhase2 = mine.phase;
+    }
+    // footsteps: one every 1.6 m walking, 2.2 m running; crouching is silent
+    const p = this.predict;
+    for (const b of bodies) {
+      const own = b.id === this.me;
+      const pos = own && p.active && p.move ? p.move : b;
+      const crouch = own && p.move ? p.move.crouch : b.crouch;
+      if (b.phase !== 'alive' || crouch) {
+        this.strides.delete(b.id);
+        continue;
+      }
+      const st = this.strides.get(b.id) ?? { x: pos.x, z: pos.z, acc: 0 };
+      const moved = Math.hypot(pos.x - st.x, pos.z - st.z);
+      const speed = dt > 0 ? moved / dt : 0;
+      st.x = pos.x;
+      st.z = pos.z;
+      if (moved < 3) st.acc += moved; // a jump in position is a respawn, not a step
+      const run = speed > 5.2;
+      if (st.acc >= (run ? 2.2 : 1.6)) {
+        st.acc = 0;
+        const name = stepAt(pos.x, pos.y, pos.z);
+        if (own) s.play(name, { volume: run ? 0.32 : 0.22, rate: 0.95 + Math.random() * 0.1 });
+        else s.play(name, { at: { x: pos.x, y: pos.y, z: pos.z }, volume: run ? 1 : 0.6, ref: run ? 3 : 1.5, rate: 0.95 + Math.random() * 0.1, noOcclusion: true });
+      }
+      this.strides.set(b.id, st);
+    }
+    // the player's own reload
+    const w = p.weapons;
+    const reloading = !!w && w.reload > 0;
+    if (reloading && !this.wasReloading && w) s.play(w.cur === 'pistol' ? 'reload_pistol' : 'bolt', { volume: 0.6 });
+    this.wasReloading = reloading;
+  }
 
   /** What the line near the centre says: using a pack, opening a cabinet, or how to pick one up. */
   private prompt(): { text: string; progress: number | null } | null {
@@ -652,6 +770,8 @@ export class GameView {
     const eye = { x: m.x, y: m.y + eyeOf(m), z: m.z };
     const d = { x: f.x, y: f.y, z: f.z };
     this.view.shot(weapon);
+    this.sound?.play(weapon, { volume: 0.85, rate: 0.97 + Math.random() * 0.06, echo: 0.15 });
+    if (weapon === 'sniper') setTimeout(() => this.sound?.play('bolt', { volume: 0.5 }), 450);
     // the shot travels from the eye (as on the server); its streak starts at the gun on screen
     // (the camera is placed now, not at the end of the frame, so the muzzle is not a frame behind)
     const sw = this.sway();

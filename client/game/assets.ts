@@ -27,6 +27,8 @@ export interface Manifest {
   models: Record<string, ModelEntry>;
   characters: Record<string, AnimatedEntry>;
   weapons: Record<string, AnimatedEntry>;
+  /** Sound name → its variants. */
+  sounds?: Record<string, string[]>;
   files: Record<string, string>;
 }
 

@@ -60,7 +60,7 @@ export class BotDirector {
 
   /** Before each game step: think, then queue this step's input for every bot. */
   update(): void {
-    this.pathBudget = 2;
+    this.pathBudget = 1;
     for (const b of this.brains) b.tick();
   }
 
@@ -89,7 +89,7 @@ export class BotDirector {
   path(a: Point, b: Point): Point[] | null | 'later' {
     if (this.pathBudget <= 0) return 'later';
     this.pathBudget--;
-    return findPath(a, b);
+    return findPath(a, b, 8000);
   }
 
   /** Players who can be fought: alive humans. */
@@ -100,24 +100,20 @@ export class BotDirector {
   /** A respawn point: open ground at least 40 m from every player and out of their sight. */
   spawnPoint(): Point {
     const people = this.game.humans.filter((h) => h.phase === 'alive' || h.phase === 'dropping');
-    // the first spot that meets every rule; failing that, the farthest one nobody sees
-    let best: Point | null = null;
-    let bestD = -1;
+    // the first spot that meets every rule (sight rays only for spots far enough: they are the
+    // expensive part); failing that, the farthest spot nobody sees
+    const seen = (p: Point) => people.some((h) => sightClear({ x: h.move.x, y: h.move.y + eyeOf(h.move), z: h.move.z }, { x: p.x, y: 1.6, z: p.z }));
+    const tried: { p: Point; near: number }[] = [];
     for (let i = 0; i < 80; i++) {
       const c = Math.floor(this.rand() * N * N);
       if (!free(c)) continue;
       const p = centreOf(c);
       const near = people.length ? Math.min(...people.map((h) => dist2(h.move, p))) : Infinity;
-      const seen = people.some((h) => sightClear({ x: h.move.x, y: h.move.y + eyeOf(h.move), z: h.move.z }, { x: p.x, y: 1.6, z: p.z }));
-      if (seen) continue;
-      const crowded = this.brains.some((b) => b.alive && dist2(b.p.move, p) < 8);
-      if (near >= B.spawnAway && !crowded) return p;
-      if (near > bestD) {
-        best = p;
-        bestD = near;
-      }
+      if (near >= B.spawnAway && !this.brains.some((b) => b.alive && dist2(b.p.move, p) < 8) && !seen(p)) return p;
+      tried.push({ p, near });
     }
-    return best ?? centreOf(nearestFree(0, 40));
+    tried.sort((a, b) => b.near - a.near);
+    return tried.slice(0, 6).find((t) => !seen(t.p))?.p ?? centreOf(nearestFree(0, 40));
   }
 }
 
@@ -370,6 +366,14 @@ export class Brain {
 
   private go(goal: Point): void {
     if (this.d.opts.stationary) return;
+    // far goals in legs of 40 m (a long search costs several ms; a leg well under one)
+    const here = this.p.move;
+    const far = dist2(here, goal);
+    if (far > 40) {
+      const k = 40 / far;
+      const c = nearestFree(here.x + (goal.x - here.x) * k, here.z + (goal.z - here.z) * k, 6);
+      if (c >= 0) goal = centreOf(c);
+    }
     const path = this.d.path(this.p.move, goal);
     if (path === 'later') return;
     this.path = path ?? [];

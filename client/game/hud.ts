@@ -146,6 +146,7 @@ export class Hud {
       <label>開鏡靈敏度 <input type="range" min="0.5" max="1.5" step="0.05" data-s="scopeSens" value="${s.scopeSens}"><output></output></label>
       <label>視野 FOV <input type="range" min="70" max="110" step="1" data-s="fov" value="${s.fov}"><output></output></label>
       <label>鏡頭震動 <input type="range" min="0" max="1" step="0.05" data-s="shake" value="${s.shake}"><output></output></label>
+      <label>音量 <input type="range" min="0" max="1" step="0.05" data-s="volume" value="${s.volume}"><output></output></label>
       <label>空投動畫 <select data-s="dropAnim"><option value="full">完整</option><option value="simple">簡化（淡出淡入）</option></select></label>
       <label class="row"><input type="checkbox" data-s="sprintFov" ${s.sprintFov ? 'checked' : ''}> 衝刺時視野拉伸</label>
       <label class="row"><input type="checkbox" data-s="blood" ${s.blood ? 'checked' : ''}> 顯示血跡</label>
@@ -157,7 +158,7 @@ export class Hud {
     const show = () => {
       for (const i of m.querySelectorAll<HTMLInputElement>('input[type=range]')) {
         const o = i.nextElementSibling as HTMLOutputElement;
-        o.textContent = i.dataset.s === 'fov' ? `${i.value}°` : i.dataset.s === 'shake' ? `${Math.round(Number(i.value) * 100)}%` : `${Number(i.value).toFixed(2)}×`;
+        o.textContent = i.dataset.s === 'fov' ? `${i.value}°` : i.dataset.s === 'shake' || i.dataset.s === 'volume' ? `${Math.round(Number(i.value) * 100)}%` : `${Number(i.value).toFixed(2)}×`;
       }
     };
     show();

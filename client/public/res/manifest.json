@@ -1119,6 +1119,117 @@
    ]
   }
  },
+ "sounds": {
+  "pistol": [
+   "res/snd/pistol_0.m4a"
+  ],
+  "sniper": [
+   "res/snd/sniper_0.m4a"
+  ],
+  "sniper_far": [
+   "res/snd/sniper_far_0.m4a"
+  ],
+  "reload_pistol": [
+   "res/snd/reload_pistol_0.m4a"
+  ],
+  "bolt": [
+   "res/snd/bolt_0.m4a"
+  ],
+  "ricochet": [
+   "res/snd/ricochet_0.m4a"
+  ],
+  "whizz": [
+   "res/snd/whizz_0.m4a"
+  ],
+  "explosion": [
+   "res/snd/explosion_0.m4a"
+  ],
+  "crate": [
+   "res/snd/crate_0.m4a"
+  ],
+  "barrel": [
+   "res/snd/barrel_0.m4a",
+   "res/snd/barrel_1.m4a",
+   "res/snd/barrel_2.m4a"
+  ],
+  "chute": [
+   "res/snd/chute_0.m4a"
+  ],
+  "bush": [
+   "res/snd/bush_0.m4a"
+  ],
+  "wind": [
+   "res/snd/wind_0.m4a"
+  ],
+  "step_concrete": [
+   "res/snd/step_concrete_0.m4a",
+   "res/snd/step_concrete_1.m4a",
+   "res/snd/step_concrete_2.m4a",
+   "res/snd/step_concrete_3.m4a"
+  ],
+  "step_gravel": [
+   "res/snd/step_gravel_0.m4a",
+   "res/snd/step_gravel_1.m4a",
+   "res/snd/step_gravel_2.m4a",
+   "res/snd/step_gravel_3.m4a"
+  ],
+  "step_grass": [
+   "res/snd/step_grass_0.m4a",
+   "res/snd/step_grass_1.m4a",
+   "res/snd/step_grass_2.m4a",
+   "res/snd/step_grass_3.m4a"
+  ],
+  "step_metal": [
+   "res/snd/step_metal_0.m4a",
+   "res/snd/step_metal_1.m4a",
+   "res/snd/step_metal_2.m4a",
+   "res/snd/step_metal_3.m4a"
+  ],
+  "step_wood": [
+   "res/snd/step_wood_0.m4a",
+   "res/snd/step_wood_1.m4a",
+   "res/snd/step_wood_2.m4a",
+   "res/snd/step_wood_3.m4a"
+  ],
+  "impact_metal": [
+   "res/snd/metal_hit_01.ogg",
+   "res/snd/metal_hit_02.ogg"
+  ],
+  "impact_wood": [
+   "res/snd/wood_hit_01.ogg",
+   "res/snd/wood_hit_02.ogg",
+   "res/snd/wood_hit_03.ogg"
+  ],
+  "impact_stone": [
+   "res/snd/stones_01.ogg",
+   "res/snd/stones_02.ogg",
+   "res/snd/stones_03.ogg"
+  ],
+  "impact_body": [
+   "res/snd/hit_01.ogg",
+   "res/snd/hit_02.ogg",
+   "res/snd/hit_03.ogg"
+  ],
+  "machine": [
+   "res/snd/loop_machine_01.ogg"
+  ],
+  "thunder": [
+   "res/snd/thunder_01.ogg"
+  ],
+  "whoosh": [
+   "res/snd/air_01.ogg"
+  ],
+  "click": [
+   "res/snd/switch_01.ogg"
+  ],
+  "box": [
+   "res/snd/items_01.ogg"
+  ],
+  "clank": [
+   "res/snd/metal_01.ogg",
+   "res/snd/metal_03.ogg"
+  ]
+ },
  "files": {
   "res/tex/concrete_c.ktx2": "8158c0778a",
   "res/tex/concrete_n.ktx2": "4bb53eaef6",
@@ -1319,6 +1430,59 @@
   "res/tex/weapon_pistol_arms_c.ktx2": "ecbdeb3e60",
   "res/tex/weapon_pistol_arms_n.ktx2": "86f7577489",
   "res/tex/weapon_pistol_arms_orm.ktx2": "a9d61e4ebf",
-  "res/sky/abandoned_slipway_2k.hdr": "b25850c15e"
+  "res/sky/abandoned_slipway_2k.hdr": "b25850c15e",
+  "res/snd/pistol_0.m4a": "ce2440a31c",
+  "res/snd/sniper_0.m4a": "00568016c7",
+  "res/snd/sniper_far_0.m4a": "d8d9819ee2",
+  "res/snd/reload_pistol_0.m4a": "305657976a",
+  "res/snd/bolt_0.m4a": "976963403d",
+  "res/snd/ricochet_0.m4a": "2484863135",
+  "res/snd/whizz_0.m4a": "62dd7c19c1",
+  "res/snd/explosion_0.m4a": "07e21dae27",
+  "res/snd/crate_0.m4a": "b706e45386",
+  "res/snd/barrel_0.m4a": "bdd3292f30",
+  "res/snd/barrel_1.m4a": "3ec6607982",
+  "res/snd/barrel_2.m4a": "5c4393923b",
+  "res/snd/chute_0.m4a": "a8bb11543e",
+  "res/snd/bush_0.m4a": "d9e1eec5e2",
+  "res/snd/wind_0.m4a": "9cb4586d37",
+  "res/snd/step_concrete_0.m4a": "9868846b1c",
+  "res/snd/step_concrete_1.m4a": "5e1e432946",
+  "res/snd/step_concrete_2.m4a": "1a5313e759",
+  "res/snd/step_concrete_3.m4a": "0d382fa0a2",
+  "res/snd/step_gravel_0.m4a": "ffb41cacb4",
+  "res/snd/step_gravel_1.m4a": "28b27d67fe",
+  "res/snd/step_gravel_2.m4a": "97d4e2ee8a",
+  "res/snd/step_gravel_3.m4a": "77ead3bcef",
+  "res/snd/step_grass_0.m4a": "b72f950771",
+  "res/snd/step_grass_1.m4a": "5ef17f73c2",
+  "res/snd/step_grass_2.m4a": "9099c82a8c",
+  "res/snd/step_grass_3.m4a": "6891be1492",
+  "res/snd/step_metal_0.m4a": "70d7764ec2",
+  "res/snd/step_metal_1.m4a": "3eefa96b63",
+  "res/snd/step_metal_2.m4a": "83eeb4813d",
+  "res/snd/step_metal_3.m4a": "623fa2fff5",
+  "res/snd/step_wood_0.m4a": "1c2ecca964",
+  "res/snd/step_wood_1.m4a": "926fa1e8ba",
+  "res/snd/step_wood_2.m4a": "d10685682b",
+  "res/snd/step_wood_3.m4a": "50c015b5e8",
+  "res/snd/metal_hit_01.ogg": "fb58b93ea1",
+  "res/snd/metal_hit_02.ogg": "e966588865",
+  "res/snd/wood_hit_01.ogg": "af6b5db3bd",
+  "res/snd/wood_hit_02.ogg": "d42cba126d",
+  "res/snd/wood_hit_03.ogg": "3b2deae0d0",
+  "res/snd/stones_01.ogg": "b7c8e944f4",
+  "res/snd/stones_02.ogg": "6d41aa4c73",
+  "res/snd/stones_03.ogg": "1e63e6dbca",
+  "res/snd/hit_01.ogg": "3212254db8",
+  "res/snd/hit_02.ogg": "6775ad09de",
+  "res/snd/hit_03.ogg": "7342c567d4",
+  "res/snd/loop_machine_01.ogg": "3388e30b19",
+  "res/snd/thunder_01.ogg": "639a29a349",
+  "res/snd/air_01.ogg": "98ba36d0bf",
+  "res/snd/switch_01.ogg": "d3a9657e43",
+  "res/snd/items_01.ogg": "930f92cf52",
+  "res/snd/metal_01.ogg": "84c26a3706",
+  "res/snd/metal_03.ogg": "07a2aa5e06"
  }
 }

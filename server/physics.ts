@@ -59,6 +59,8 @@ export class Physics implements PropWorld {
       body.sleep();
       this.bodies.push(body);
     }
+    // build the broad phase now (tens of ms for ~900 colliders) rather than in the room's first tick
+    this.world.step();
   }
 
   ray(a: Vec3, b: Vec3): { t: number; id: number; stops: boolean } | null {

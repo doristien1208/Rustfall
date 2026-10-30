@@ -7,7 +7,7 @@ import { MAX_PLAYERS, RULES, VERSION } from '../shared/constants';
 import type { C2S, S2C } from '../shared/protocol';
 import { log } from './log';
 import { Records, normalizeName } from './records';
-import { Room } from './room';
+import { Room, type TickStats } from './room';
 import { cleanName, parseC2S } from './validate';
 
 const RATE_LIMIT = 200; // messages per second per connection
@@ -62,12 +62,12 @@ export class Hub {
     this.graceMs = opts.graceMs ?? RULES.disconnectGrace * 1000;
   }
 
-  health(): { version: string; online: number; playing: number; tickMs: { avg: number; p99: number; max: number } } {
+  health(): { version: string; online: number; playing: number; tickMs: TickStats } {
     return {
       version: VERSION,
       online: [...this.sessions.values()].filter((s) => s.ws).length,
       playing: this.room?.game.humans.length ?? 0,
-      tickMs: this.room?.stats() ?? { avg: 0, p99: 0, max: 0 },
+      tickMs: this.room?.stats() ?? { avg: 0, p99: 0, max: 0, cpu: { avg: 0, p99: 0, max: 0 } },
     };
   }
 

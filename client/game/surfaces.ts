@@ -58,3 +58,13 @@ export function surfaceAt(p: Vec3): { kind: SurfaceKind; normal: Vec3 } {
   if (Math.abs(p.y) < 0.1) return { kind: BY_MATERIAL[groundAt(p.x, p.z)] ?? 'concrete', normal: { x: 0, y: 1, z: 0 } };
   return { kind: 'concrete', normal: { x: 0, y: 1, z: 0 } };
 }
+
+/** The footstep sound for feet at (x, y, z): by the ground patch, or by what the feet stand on. */
+export function stepAt(x: number, y: number, z: number): string {
+  if (Math.abs(y) < 0.05) {
+    const m = groundAt(x, z);
+    return m === 'grass' ? 'step_grass' : m === 'gravel' ? 'step_gravel' : 'step_concrete';
+  }
+  const k = surfaceAt({ x, y, z }).kind;
+  return k === 'metal' ? 'step_metal' : k === 'wood' ? 'step_wood' : k === 'dirt' ? 'step_gravel' : 'step_concrete';
+}

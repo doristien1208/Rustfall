@@ -10,6 +10,13 @@ import type { Session } from './hub';
 import { Physics } from './physics';
 import { unpackInput } from './validate';
 
+export interface TickStats {
+  avg: number;
+  p99: number;
+  max: number;
+  cpu: { avg: number; p99: number; max: number };
+}
+
 export class Room {
   readonly game = new Game();
   readonly members = new Map<number, Session>(); // by player id
@@ -20,8 +27,11 @@ export class Room {
   private timer: NodeJS.Timeout | null = null;
   private last = 0;
   private acc = 0;
-  /** Simulation cost, for /healthz and the M1 gate (企劃 十一: a tick within 8 ms). */
-  readonly perf = { samples: 0, total: 0, recent: new Float64Array(600), idx: 0 };
+  /**
+   * Simulation cost, for /healthz and the gates (企劃 十一: a tick within 8 ms): wall time, and the
+   * process's CPU time, which leaves out the moments the system ran something else instead.
+   */
+  readonly perf = { samples: 0, total: 0, cpuTotal: 0, recent: new Float64Array(600), cpu: new Float64Array(600), idx: 0 };
 
   constructor(
     private readonly now: () => number = () => performance.now(),
@@ -93,20 +103,24 @@ export class Room {
     if (steps === 5) this.acc = 0;
   }
 
-  /** Average over the room's life, p99 and max over the last 10 seconds, in ms. */
-  stats(): { avg: number; p99: number; max: number } {
+  /** Average over the room's life, p99 and max over the last 10 seconds, in ms (wall and CPU). */
+  stats(): TickStats {
     const n = Math.min(this.perf.idx, this.perf.recent.length);
-    const recent = [...this.perf.recent.slice(0, n)].sort((a, b) => a - b);
+    const wall = [...this.perf.recent.slice(0, n)].sort((a, b) => a - b);
+    const cpu = [...this.perf.cpu.slice(0, n)].sort((a, b) => a - b);
     const r = (x: number) => +x.toFixed(3);
+    const avg = (t: number) => r(this.perf.samples ? t / this.perf.samples : 0);
     return {
-      avg: r(this.perf.samples ? this.perf.total / this.perf.samples : 0),
-      p99: r(recent[Math.floor((n - 1) * 0.99)] ?? 0),
-      max: r(recent.at(-1) ?? 0),
+      avg: avg(this.perf.total),
+      p99: r(wall[Math.floor((n - 1) * 0.99)] ?? 0),
+      max: r(wall.at(-1) ?? 0),
+      cpu: { avg: avg(this.perf.cpuTotal), p99: r(cpu[Math.floor((n - 1) * 0.99)] ?? 0), max: r(cpu.at(-1) ?? 0) },
     };
   }
 
   stepOnce(): void {
     const t0 = performance.now();
+    const c0 = process.cpuUsage();
     const g = this.game;
     this.bots.update();
     g.step();
@@ -124,8 +138,12 @@ export class Room {
       for (const [id, s] of this.members) s.sendBinary(joinSnapshot(bodies, encodeSelf(g, g.players.get(id) ?? null, TICK_HZ), props));
     }
     const dt = performance.now() - t0;
+    const c = process.cpuUsage(c0);
+    const cpu = (c.user + c.system) / 1000;
     this.perf.samples++;
     this.perf.total += dt;
+    this.perf.cpuTotal += cpu;
+    this.perf.cpu[this.perf.idx % this.perf.cpu.length] = cpu;
     this.perf.recent[this.perf.idx++ % this.perf.recent.length] = dt;
   }
 }

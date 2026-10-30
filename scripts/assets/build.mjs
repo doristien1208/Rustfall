@@ -6,10 +6,11 @@ import { Cache, hashOf, writeFile } from './lib.mjs';
 import { buildTextures } from './textures.mjs';
 import { buildModels } from './models.mjs';
 import { buildCharacters } from './characters.mjs';
+import { buildSounds } from './sounds.mjs';
 
 const only = process.argv.slice(2);
 const cache = new Cache('assets-src/.cache/build.json');
-const manifest = { materials: {}, models: {}, characters: {}, weapons: {}, files: {} };
+const manifest = { materials: {}, models: {}, characters: {}, weapons: {}, sounds: {}, files: {} };
 
 const t0 = Date.now();
 if (!only.length || only.includes('textures')) {
@@ -23,6 +24,10 @@ if (!only.length || only.includes('models')) {
 if (!only.length || only.includes('characters')) {
   console.log('Characters and weapons');
   await buildCharacters(manifest, cache);
+}
+if (!only.length || only.includes('sounds')) {
+  console.log('Sounds');
+  await buildSounds(manifest, cache);
 }
 
 // the KTX2 transcoder three.js loads at run time
@@ -39,7 +44,7 @@ manifest.files['res/sky/abandoned_slipway_2k.hdr'] = hashOf(fs.readFileSync('cli
 // keep entries of parts not rebuilt this time
 try {
   const old = JSON.parse(fs.readFileSync('client/public/res/manifest.json', 'utf8'));
-  for (const k of ['materials', 'models', 'characters', 'weapons', 'files']) manifest[k] = { ...old[k], ...manifest[k] };
+  for (const k of ['materials', 'models', 'characters', 'weapons', 'sounds', 'files']) manifest[k] = { ...old[k], ...manifest[k] };
 } catch {
   // first run
 }
