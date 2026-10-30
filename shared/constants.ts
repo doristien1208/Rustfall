@@ -153,6 +153,17 @@ export const RULES = {
     /** Seconds between pistol shots (they do not fire at the weapon's full rate). */
     pistolPace: [0.25, 0.45],
     turnRate: 6, // radians per second
+    /** How many patrol and respawn in each zone (the zones' shares of the map). */
+    home: { city: 4, yard: 2, factory: 4 },
+    /**
+     * Sharing the players out: at most `max` go after one player (at least `min`, else the bots shared
+     * evenly), heard or seen; only one within `contact` m of them, or shot by them, joins in over that.
+     * A shot sends the nearest `perNoise` free ones to look; none walks more than `leash` m out of its
+     * zone unless it sees whom it fights. Whom to fight: metres away plus `crowd` m for each other bot
+     * already on them, less `stick` m for the one it fights; whoever shot it in the last `hitMemory` s
+     * comes first, and one shot from elsewhere mid-fight looks that way for `turnFor` s.
+     */
+    hunt: { min: 3, max: 5, contact: 30, perNoise: 2, leash: 60, crowd: 15, stick: 10, hitMemory: 3, turnFor: 1.5 },
   },
   /** Server rewinds targets by at most this much when checking a shot (企劃 二). */
   maxRewind: 0.2,

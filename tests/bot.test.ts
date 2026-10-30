@@ -7,6 +7,7 @@ import { RULES, TICK_HZ } from '../shared/constants';
 import { BotDirector } from '../shared/sim/bot';
 import { sightClear } from '../shared/sim/collide';
 import { Game, type Player, type PlayerInput } from '../shared/sim/game';
+import { lookDir } from '../shared/sim/move';
 import { findPath, freeAt, walkable } from '../shared/sim/nav';
 
 let seq = 0;
@@ -153,6 +154,102 @@ describe('computer enemies', () => {
     const per = (performance.now() - t0) / n;
     console.log(`10 bots + 4 players: ${per.toFixed(3)} ms per tick`);
     expect(per).toBeLessThan(2);
+  });
+});
+
+/** Steps the game with the bots hearing what happens, as the room does. */
+function run(g: Game, d: BotDirector, seconds: number, each: (i: number) => void): void {
+  for (let i = 0; i < seconds * TICK_HZ; i++) {
+    each(i);
+    d.update();
+    g.step();
+    d.hear(g.drainEvents());
+  }
+}
+
+/** Kept up, a sniper shot into the air every 2 s: heard 150 m round, it hits nobody. */
+function snipe(g: Game, h: Player, i: number): void {
+  h.hp = RULES.hp;
+  h.weapons.cur = 'sniper';
+  h.weapons.ammo.sniper = RULES.weapons.sniper.magazine;
+  const fire = i % (2 * TICK_HZ) === 0 ? { ...lookDir(h.yaw, 0.8), rt: g.tick } : undefined;
+  g.queueInput(h, idle(h, { pitch: 0.8, fire }));
+}
+
+describe('sharing the players out', () => {
+  it('a player sniping all the time draws at most the hunt cap; the factory bots stay away', () => {
+    const g = new Game();
+    const h = human(g, -64, -23.5);
+    const d = new BotDirector(g, { count: 10, seed: 21 });
+    const away = (b: (typeof d.brains)[number]) => Math.hypot(b.p.move.x - h.move.x, b.p.move.z - h.move.z);
+    // bots that took the sniper on from within contact range may go over the cap; the rest may not
+    const hunting = new Set<number>();
+    const close = new Set<number>();
+    let most = 0;
+    let mostFar = 0;
+    const came = new Set<number>();
+    run(g, d, 90, (i) => {
+      snipe(g, h, i);
+      for (const b of d.brains) {
+        const on = b.huntsFor(h.id);
+        if (on && !hunting.has(b.p.id) && away(b) <= RULES.bots.hunt.contact + 1) close.add(b.p.id);
+        if (!on) close.delete(b.p.id);
+        if (on) hunting.add(b.p.id);
+        else hunting.delete(b.p.id);
+        if (away(b) < 40) came.add(b.p.id);
+      }
+      most = Math.max(most, hunting.size);
+      mostFar = Math.max(mostFar, hunting.size - close.size);
+    });
+    const factory = d.brains.filter((b) => b.home.x0 >= 0);
+    console.log(`one sniper: at most ${most} after them (${mostFar} taken on from beyond ${RULES.bots.hunt.contact} m), ${came.size} came within 40 m`);
+    expect(mostFar).toBeLessThanOrEqual(RULES.bots.hunt.max);
+    expect(factory.length).toBe(RULES.bots.home.factory);
+    for (const b of factory) expect(came.has(b.p.id)).toBe(false);
+  });
+
+  it('a player who comes in later, away from the fight, gets bots of their own', () => {
+    const g = new Game();
+    const p1 = human(g, -64, -23.5);
+    const d = new BotDirector(g, { count: 10, seed: 22 });
+    run(g, d, 45, (i) => snipe(g, p1, i));
+    const p2 = g.addPlayer('後到');
+    expect(freeAt(45, 28)).toBe(true);
+    g.requestDrop(p2, 45, 28);
+    let fought = 0;
+    run(g, d, 75, (i) => {
+      snipe(g, p1, i);
+      if (p2.phase !== 'alive') return;
+      // walks up and down the open ground south of the hall, turning every 4 s
+      p2.hp = RULES.hp;
+      const east = Math.floor(i / (4 * TICK_HZ)) % 2 === 0;
+      g.queueInput(p2, idle(p2, { yaw: east ? -Math.PI / 2 : Math.PI / 2, mz: 1 }));
+      fought = Math.max(fought, d.brains.filter((b) => b.target === p2 && b.mode === 'engage').length);
+    });
+    console.log(`late joiner: ${fought} bots fought them at once; ${d.hunters(p1.id)} still after the first`);
+    expect(fought).toBeGreaterThanOrEqual(2);
+    expect(d.hunters(p1.id)).toBeLessThanOrEqual(RULES.bots.hunt.max);
+  });
+
+  it('a bot shot from behind while fighting someone turns to the new shooter', () => {
+    const g = new Game();
+    const p1 = human(g, -50, -19);
+    const p2 = human(g, -105, -19);
+    const d = new BotDirector(g, { count: 1, seed: 9, stationary: true });
+    const bot = d.brains[0]!;
+    g.spawnAt(bot.p, -80, -19, -Math.PI / 2); // between them, facing p1 30 m east; p2 is 25 m behind
+    const toBot = { yaw: -Math.PI / 2, pitch: Math.atan2(1.2 - 1.62, 25) }; // east, at the chest
+    run(g, d, 8, (i) => {
+      p1.hp = p2.hp = RULES.hp;
+      bot.p.hp = RULES.hp;
+      g.queueInput(p1, idle(p1));
+      // p2 starts shooting once the bot is busy with p1, twice a second
+      const shoot = i > 3 * TICK_HZ && i % (TICK_HZ / 2) === 0;
+      g.queueInput(p2, idle(p2, { ...toBot, fire: shoot ? { ...lookDir(toBot.yaw, toBot.pitch), rt: g.tick } : undefined }));
+      if (i === 3 * TICK_HZ) expect(bot.target).toBe(p1);
+    });
+    expect(p2.stats.score).toBeGreaterThan(0); // some of p2's shots hit
+    expect(bot.target).toBe(p2);
   });
 });
 

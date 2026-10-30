@@ -2,16 +2,19 @@
 // lines, inputs queued like a client's, and they only know what they have seen or heard. They patrol,
 // go to look at noises, fight from cover (hide, peek and shoot, move on), pull back when hurt, search
 // where they last saw someone, and aim with a human-like error so they threaten without being sure
-// shots ("會威脅你、但打得贏"). All their randomness comes from one seeded generator, so tests repeat.
+// shots ("會威脅你、但打得贏"). Each keeps to a home zone, and the players are shared out: only a few
+// go after any one player, so a lone sniper does not pull in all ten and a later player gets some.
+// All their randomness comes from one seeded generator, so tests repeat.
 
 import { DT, RULES, TICK_HZ, type WeaponId } from '../constants';
 import type { Vec3 } from '../map/geom';
 import { EXPLOSIVES } from '../map/items';
+import { MAP_HALF, ZONES } from '../map/layout';
 import { sightClear } from './collide';
 import type { Game, GameEvent, Player, PlayerInput } from './game';
 import { isSprinting } from './game';
 import { basis, eyeOf, lookDir } from './move';
-import { centreOf, coverNear, findPath, free, freeAt, N, nearestFree, type Point } from './nav';
+import { CELL, centreOf, coverNear, findPath, free, freeAt, N, nearestFree, type Point } from './nav';
 import { spreadDir, spreadOf } from './weapons';
 
 const B = RULES.bots;
@@ -36,6 +39,33 @@ const dist2 = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const yawTo = (dx: number, dz: number) => Math.atan2(-dx, -dz);
 
+/** A bot's home zone: a band of the map from west to east, the whole depth north to south. */
+export interface Home {
+  x0: number;
+  x1: number;
+}
+type ZoneName = keyof typeof B.home;
+const HOMES: Record<ZoneName, Home> = {
+  city: { x0: -MAP_HALF, x1: ZONES.cityEastX },
+  yard: { x0: ZONES.cityEastX, x1: ZONES.factoryWestX },
+  factory: { x0: ZONES.factoryWestX, x1: MAP_HALF },
+};
+
+/** Home zones for `n` bots: each in turn goes to the zone furthest behind its share. */
+function homesFor(n: number): Home[] {
+  const zones = Object.keys(B.home) as ZoneName[];
+  const total = zones.reduce((s, z) => s + B.home[z], 0);
+  const given = Object.fromEntries(zones.map((z) => [z, 0])) as Record<ZoneName, number>;
+  const out: Home[] = [];
+  for (let i = 0; i < n; i++) {
+    const behind = (z: ZoneName) => (B.home[z] * (i + 1)) / total - given[z];
+    const z = zones.reduce((a, b) => (behind(b) > behind(a) ? b : a));
+    given[z]++;
+    out.push(HOMES[z]);
+  }
+  return out;
+}
+
 export interface BotOptions {
   count?: number;
   seed?: number;
@@ -55,7 +85,8 @@ export class BotDirector {
     readonly opts: BotOptions = {},
   ) {
     this.rand = mulberry(opts.seed ?? 1208);
-    for (let i = 0; i < (opts.count ?? B.count); i++) this.brains.push(new Brain(this, game.addPlayer(B.name, true), i));
+    const homes = homesFor(opts.count ?? B.count);
+    for (const [i, home] of homes.entries()) this.brains.push(new Brain(this, game.addPlayer(B.name, true), i, home));
   }
 
   /** Before each game step: think, then queue this step's input for every bot. */
@@ -64,14 +95,26 @@ export class BotDirector {
     for (const b of this.brains) b.tick();
   }
 
-  /** After each step: shots heard and hits taken. */
+  /**
+   * After each step: shots heard and hits taken. Of those who hear a shot, the ones already after the
+   * shooter update where; the nearest free ones go to look while the shooter has room for more; the
+   * rest only look that way.
+   */
   hear(events: GameEvent[]): void {
     for (const e of events) {
       if (e.e === 'shot') {
         const shooter = this.game.players.get(e.id);
         if (!shooter || shooter.bot) continue;
         const range = e.w === 'sniper' ? B.hearing.sniper : B.hearing.pistol;
-        for (const b of this.brains) if (b.alive && dist2(b.p.move, e.o) <= range) b.noise(e.o, 8);
+        const near = this.brains.filter((b) => b.alive && dist2(b.p.move, e.o) <= range).sort((a, b) => dist2(a.p.move, e.o) - dist2(b.p.move, e.o));
+        let sent = 0;
+        for (const b of near) {
+          if (b.huntsFor(shooter.id)) b.noise(e.o, 8, shooter.id);
+          else if (b.mode === 'patrol' && sent < B.hunt.perNoise && this.hunters(shooter.id) < this.huntCap() && b.withinLeash(e.o)) {
+            b.noise(e.o, 8, shooter.id);
+            sent++;
+          } else b.glance(e.o);
+        }
       } else if (e.e === 'hit') {
         const b = this.brains.find((x) => x.p.id === e.to);
         const by = this.game.players.get(e.by);
@@ -100,15 +143,34 @@ export class BotDirector {
     return this.game.humans.filter((h) => h.phase === 'alive');
   }
 
-  /** A respawn point: open ground at least 40 m from every player and out of their sight. */
-  spawnPoint(): Point {
+  /** How many bots are after this player (going to a noise they made, fighting or searching for them). */
+  hunters(id: number): number {
+    let n = 0;
+    for (const b of this.brains) if (b.huntsFor(id)) n++;
+    return n;
+  }
+
+  /** How many may go after one player: the bots shared evenly among the players in the room, within limits. */
+  huntCap(): number {
+    const share = Math.ceil(this.brains.length / Math.max(1, this.game.humans.length));
+    return Math.max(B.hunt.min, Math.min(B.hunt.max, share));
+  }
+
+  /**
+   * A respawn point: open ground at least 40 m from every player and out of their sight, in the bot's
+   * home zone if one there will do.
+   */
+  spawnPoint(home?: Home): Point {
     const people = this.game.humans.filter((h) => h.phase === 'alive' || h.phase === 'dropping');
     // the first spot that meets every rule (sight rays only for spots far enough: they are the
     // expensive part); failing that, the farthest spot nobody sees
     const seen = (p: Point) => people.some((h) => sightClear({ x: h.move.x, y: h.move.y + eyeOf(h.move), z: h.move.z }, { x: p.x, y: 1.6, z: p.z }));
     const tried: { p: Point; near: number }[] = [];
+    const g0 = home ? Math.floor((home.x0 + MAP_HALF) / CELL) : 0;
+    const gn = home ? Math.floor((home.x1 - home.x0) / CELL) : N;
     for (let i = 0; i < 80; i++) {
-      const c = Math.floor(this.rand() * N * N);
+      // the first 60 tries in the home zone, the rest anywhere
+      const c = home && i < 60 ? Math.floor(this.rand() * N) * N + g0 + Math.floor(this.rand() * gn) : Math.floor(this.rand() * N * N);
       if (!free(c)) continue;
       const p = centreOf(c);
       const near = people.length ? Math.min(...people.map((h) => dist2(h.move, p))) : Infinity;
@@ -128,9 +190,16 @@ export class Brain {
   lastSeen: Vec3 | null = null;
   /** Glimpse build-up per player id (1 = confirmed). */
   readonly awareness = new Map<number, number>();
-  /** Where a noise came from, and when. */
+  /** Where a noise came from, when, and who made it. */
   private heard: Point | null = null;
   private heardTick = -1;
+  private heardFrom = -1;
+  /** Who shot it last, and when. */
+  private hitBy: { id: number; tick: number } | null = null;
+  /** Shot from elsewhere mid-fight: look that way until then. */
+  private turnTo: { at: Point; until: number } | null = null;
+  /** No stopping to look at far shots before this tick. */
+  private calmUntil = 0;
   private path: Point[] = [];
   private goal: Point | null = null;
   private waitUntil = 0;
@@ -164,6 +233,7 @@ export class Brain {
     private readonly d: BotDirector,
     readonly p: Player,
     private readonly slot: number,
+    readonly home: Home,
   ) {}
 
   get alive(): boolean {
@@ -184,19 +254,45 @@ export class Brain {
 
   // ---- outside events -----------------------------------------------------------------------
 
-  /** A shot or footsteps from around `at` (the bot only knows roughly where). */
-  noise(at: Point, blur: number): void {
+  /** A shot or footsteps of player `from` from around `at` (the bot only knows roughly where). */
+  noise(at: Point, blur: number, from: number): void {
     if (this.mode === 'engage' && this.target && this.tickNow - this.seenTick < TICK_HZ) return;
     this.heard = { x: at.x + (this.rand() - 0.5) * 2 * blur, z: at.z + (this.rand() - 0.5) * 2 * blur };
     this.heardTick = this.tickNow;
+    this.heardFrom = from;
     if (this.mode === 'patrol' || this.mode === 'search') this.setMode('alert');
+  }
+
+  /** A shot heard but left to others: stop and look that way for a moment (at most every 8 s). */
+  glance(at: Point): void {
+    if (this.mode !== 'patrol' || this.tickNow < this.calmUntil) return;
+    this.calmUntil = this.tickNow + 8 * TICK_HZ;
+    this.path = [];
+    this.goal = null;
+    this.waitUntil = this.tickNow + this.between([1.5, 3]) * TICK_HZ;
+    this.wantYaw = yawTo(at.x - this.p.move.x, at.z - this.p.move.z);
   }
 
   /** Hit by a player: turn to where it came from, half-way to spotting them. */
   shotBy(by: Player, from: Vec3): void {
     this.awareness.set(by.id, Math.max(this.awareness.get(by.id) ?? 0, 0.6));
-    this.noise(from, 3);
+    this.hitBy = { id: by.id, tick: this.tickNow };
+    // fighting someone else: look for the new shooter for a moment (the fight would keep its eyes on the old one)
+    if (this.mode === 'engage' && this.target !== by) this.turnTo = { at: { x: from.x, z: from.z }, until: this.tickNow + B.hunt.turnFor * TICK_HZ };
+    this.noise(from, 3, by.id);
     this.wantYaw = yawTo(from.x - this.p.move.x, from.z - this.p.move.z);
+  }
+
+  /** Is it after this player (going to a noise they made, fighting or searching for them)? */
+  huntsFor(id: number): boolean {
+    if (!this.alive) return false;
+    if (this.mode === 'alert') return this.heardFrom === id;
+    return (this.mode === 'engage' || this.mode === 'search') && this.target?.id === id;
+  }
+
+  /** Is this spot within the leash of its home zone? */
+  withinLeash(p: Point): boolean {
+    return Math.max(0, this.home.x0 - p.x, p.x - this.home.x1) <= B.hunt.leash;
   }
 
   // ---- every tick ---------------------------------------------------------------------------
@@ -220,7 +316,7 @@ export class Brain {
   }
 
   private respawn(): void {
-    const at = this.d.spawnPoint();
+    const at = this.d.spawnPoint(this.home);
     const yaw = this.rand() * Math.PI * 2;
     this.d.game.spawnAt(this.p, at.x, at.z, yaw);
     this.yaw = this.wantYaw = yaw;
@@ -228,6 +324,9 @@ export class Brain {
     this.deadAt = -1;
     this.target = null;
     this.lastSeen = null;
+    this.heardFrom = -1;
+    this.hitBy = null;
+    this.turnTo = null;
     this.awareness.clear();
     this.cover = null;
     this.path = [];
@@ -280,30 +379,57 @@ export class Brain {
     return t;
   }
 
+  private shotByLately(h: Player): boolean {
+    return this.hitBy?.id === h.id && this.tickNow - this.hitBy.tick < B.hunt.hitMemory * TICK_HZ;
+  }
+
+  /**
+   * May it take this player on? Yes if it is already after them, or there is room among their hunters;
+   * over that, only from close by or after being shot by them.
+   */
+  private mayHunt(h: Player): boolean {
+    if (this.huntsFor(h.id) || this.d.hunters(h.id) < this.d.huntCap()) return true;
+    return dist2(h.move, this.p.move) <= B.hunt.contact || this.shotByLately(h);
+  }
+
+  /** Lower is the better one to fight: near, few others on them, the one it fights; whoever just shot it first. */
+  private targetScore(h: Player): number {
+    let s = dist2(h.move, this.p.move) + B.hunt.crowd * (this.d.hunters(h.id) - (this.huntsFor(h.id) ? 1 : 0));
+    if (h === this.target) s -= B.hunt.stick;
+    if (this.shotByLately(h)) s -= 1e6;
+    return s;
+  }
+
   private think(): void {
     const g = this.d.game;
     const dt = THINK_EVERY / TICK_HZ;
-    // sight
-    let seeTarget = false;
+    // sight: of the players confirmed in view it may take on, fight the best one
+    let seen: Player | null = null;
+    let best = Infinity;
     for (const h of this.d.targets()) {
       const sees = this.canSee(h);
       let a = this.awareness.get(h.id) ?? 0;
       a = sees ? a + dt / this.confirmTime(h) : Math.max(0, a - dt * 0.3);
       this.awareness.set(h.id, a);
-      if (!sees || a < 1) continue;
-      const closer = !this.target || this.target.phase !== 'alive' || dist2(h.move, this.p.move) < dist2(this.target.move, this.p.move) - 10;
-      if (h === this.target || closer) {
-        if (h !== this.target || this.mode !== 'engage') {
-          this.target = h;
-          this.stats.confirmed++;
-          this.reactUntil = g.tick + this.between(B.reaction) * TICK_HZ;
-          this.streak = null;
-          this.setMode('engage');
-        }
-        seeTarget = true;
-        this.seenTick = g.tick;
-        this.lastSeen = { x: h.move.x, y: h.move.y, z: h.move.z };
+      if (!sees || a < 1 || !this.mayHunt(h)) continue;
+      const s = this.targetScore(h);
+      if (s < best) {
+        best = s;
+        seen = h;
       }
+    }
+    const seeTarget = !!seen;
+    if (seen) {
+      if (seen !== this.target || this.mode !== 'engage') {
+        this.target = seen;
+        this.stats.confirmed++;
+        this.reactUntil = g.tick + this.between(B.reaction) * TICK_HZ;
+        this.streak = null;
+        this.turnTo = null;
+        this.setMode('engage');
+      }
+      this.seenTick = g.tick;
+      this.lastSeen = { x: seen.move.x, y: seen.move.y, z: seen.move.z };
     }
     // footsteps
     if (this.mode !== 'engage') {
@@ -311,7 +437,7 @@ export class Brain {
         const speed = Math.hypot(h.move.vx, h.move.vz);
         const d = dist2(h.move, this.p.move);
         const loud = speed > RULES.move.walk + 0.5 ? B.hearing.sprint : speed > 1 && !h.move.crouch ? B.hearing.walk : 0;
-        if (d < loud) this.noise(h.move, 2);
+        if (d < loud) this.noise(h.move, 2, h.id);
       }
     }
     // forget
@@ -328,6 +454,12 @@ export class Brain {
     }
     if (lostFor > B.memory) this.lastSeen = null;
     if (this.mode === 'alert' && (g.tick - this.heardTick) / TICK_HZ > 12) this.setMode('patrol');
+    // a noise or a last sighting too far out of its zone is left to the bots there
+    const away = this.mode === 'alert' ? this.heard : this.mode === 'search' ? this.lastSeen : null;
+    if (away && !this.withinLeash(away)) {
+      this.target = null;
+      this.setMode('patrol');
+    }
 
     // standing in a fire comes first: straight out of it
     const exit = this.fireExit();
@@ -359,12 +491,19 @@ export class Brain {
         if (this.mode === 'alert') this.setMode('patrol');
         return;
       }
-      const a = this.rand() * Math.PI * 2;
-      const r = 15 + this.rand() * 35;
-      goal = { x: here.x + Math.cos(a) * r, z: here.z + Math.sin(a) * r };
+      goal = this.patrolGoal(here);
       if (!freeAt(goal.x, goal.z)) return; // try another next time
     }
     this.go(goal);
+  }
+
+  /** A spot 15–50 m away kept inside the home zone; from outside it, any spot in it not far north or south. */
+  private patrolGoal(here: Point): Point {
+    const { x0, x1 } = this.home;
+    if (here.x < x0 || here.x > x1) return { x: x0 + 4 + this.rand() * (x1 - x0 - 8), z: here.z + (this.rand() - 0.5) * 60 };
+    const a = this.rand() * Math.PI * 2;
+    const r = 15 + this.rand() * 35;
+    return { x: Math.max(x0 + 2, Math.min(x1 - 2, here.x + Math.cos(a) * r)), z: here.z + Math.sin(a) * r };
   }
 
   private go(goal: Point): void {
@@ -538,8 +677,12 @@ export class Brain {
     }
     if (this.d.opts.stationary) wx = wz = 0;
 
-    // where to look: the target while fighting, else the way it walks
-    if (fighting && sees) this.lookAt(t.move);
+    // where to look: whoever just shot it from elsewhere, the target while fighting, else the way it walks
+    const turning = !!this.turnTo && g.tick < this.turnTo.until;
+    if (turning) {
+      this.wantYaw = yawTo(this.turnTo!.at.x - m.x, this.turnTo!.at.z - m.z);
+      this.wantPitch = 0;
+    } else if (fighting && sees) this.lookAt(t.move);
     else if (fighting && this.lastSeen) this.lookAt(this.lastSeen);
     else if (next) {
       this.wantYaw = yawTo(wx, wz);
@@ -573,7 +716,7 @@ export class Brain {
       reload: this.reload,
       weapon: w.cur !== this.weapon ? this.weapon : undefined,
     };
-    if (fighting && sees && this.mayFire(wantScope)) this.fire(inp, t);
+    if (fighting && sees && !turning && this.mayFire(wantScope)) this.fire(inp, t);
     if (inp.seq <= this.p.lastSeq) inp.seq = this.seq = this.p.lastSeq + 1;
     this.d.game.queueInput(this.p, inp);
   }
