@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { RULES, TICK_HZ } from '../shared/constants';
 import { EXPLOSIVES, PACK_SPOTS } from '../shared/map/items';
+import { INTERIORS } from '../shared/map/layout';
 import { Game, type GameEvent, type Player, type PlayerInput } from '../shared/sim/game';
 import { freeAt } from '../shared/sim/nav';
 
@@ -51,8 +52,9 @@ function shootAtPoint(g: Game, p: Player, t: { x: number; y: number; z: number }
   g.queueInput(p, input(p, { yaw: p.yaw, pitch: p.pitch, fire: { x: d.x / len, y: d.y / len, z: d.z / len, rt: g.tick } }));
 }
 
-/** The first red barrel with a second one beside it (they come in pairs at even indices). */
-const pair = EXPLOSIVES.filter((e) => e.kind === 'barrel').find((e, _, all) => all.some((o) => o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 1.5))!;
+/** The first red barrel out in the open with a second one beside it (they come in pairs at even indices). */
+const indoors = (e: { x: number; z: number }) => INTERIORS.some((r) => e.x > r.x0 && e.x < r.x1 && e.z > r.z0 && e.z < r.z1);
+const pair = EXPLOSIVES.filter((e) => e.kind === 'barrel' && !indoors(e)).find((e, _, all) => all.some((o) => o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 1.5))!;
 
 describe('explosives', () => {
   it('the third hit sets one off: damage by distance, the fire, the chain, the kill to the shooter', () => {

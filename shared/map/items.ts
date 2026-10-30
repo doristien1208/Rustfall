@@ -54,9 +54,9 @@ export interface PackSpot {
   cabinet: boolean;
 }
 
-/** Five in the hall's drawer cabinets, three in corners of the open ground (企劃 七: 8 in all). */
+/** Five in drawer cabinets (two in the hall, three in other buildings), three in corners of the open ground (企劃 七: 8 in all). */
 export const PACK_SPOTS: readonly PackSpot[] = [
-  ...PROPS.filter((p) => p.model === 'drawer_cabinet').map((p) => ({ x: p.x, y: 0.9, z: p.z, cabinet: true })),
+  ...PROPS.filter((p) => p.model === 'drawer_cabinet').map((p) => ({ x: p.x, y: p.y + 0.9, z: p.z, cabinet: true })),
   { x: -113, y: 0, z: -60, cabinet: false },
   { x: 116, y: 0, z: -105, cabinet: false },
   { x: -20, y: 0, z: 116, cabinet: false },

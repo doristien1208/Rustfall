@@ -20,6 +20,8 @@ interface ShapeBase {
   soft?: boolean;
   /** Surface material (client/public/res manifest name); the client picks one by kind when absent. */
   mat?: string;
+  /** Colour the material is tinted with (with `mat`; white when absent). */
+  tint?: string;
   /** Collision only: something else draws it (a prop model). */
   hidden?: boolean;
 }
@@ -45,6 +47,7 @@ export type Shape = Box | Cyl;
 
 export type Kind =
   | 'building' // ordinary building, no roof access
+  | 'room' // wall, floor or roof of a building players can go into
   | 'lookout' // tall landmark players can climb
   | 'parapet' // low wall round a flat roof, with openings
   | 'access' // stair tower or ladder shaft leading to a lookout
@@ -143,8 +146,26 @@ export function footprintContains(s: Shape, x: number, z: number, margin = 0): b
   return dx * dx + dz * dz <= (s.r + margin) * (s.r + margin);
 }
 
+/** An axis-aligned rectangle [minX, minZ, maxX, maxZ]. */
+export type Rect = [number, number, number, number];
+
+/** Pieces of `a` outside `cut`. */
+export function subtract(a: Rect, cut: Rect): Rect[] {
+  const [x0, z0, x1, z1] = a;
+  const [cx0, cz0, cx1, cz1] = cut;
+  if (cx0 >= x1 || cx1 <= x0 || cz0 >= z1 || cz1 <= z0) return [a];
+  const out: Rect[] = [];
+  if (cz0 > z0) out.push([x0, z0, x1, cz0]);
+  if (cz1 < z1) out.push([x0, cz1, x1, z1]);
+  const mz0 = Math.max(z0, cz0);
+  const mz1 = Math.min(z1, cz1);
+  if (cx0 > x0) out.push([x0, mz0, cx0, mz1]);
+  if (cx1 < x1) out.push([cx1, mz0, x1, mz1]);
+  return out;
+}
+
 /** Axis-aligned footprint rectangle [minX, minZ, maxX, maxZ]. */
-export function footprint(s: Shape): [number, number, number, number] {
+export function footprint(s: Shape): Rect {
   if (s.shape === 'box') return [s.x - s.w / 2, s.z - s.d / 2, s.x + s.w / 2, s.z + s.d / 2];
   return [s.x - s.r, s.z - s.r, s.x + s.r, s.z + s.r];
 }

@@ -126,8 +126,8 @@ describe('shooting', () => {
     const g = new Game();
     const a = g.addPlayer('甲');
     const b = g.addPlayer('乙');
-    land(g, a, -52, -60); // north of block-1c (x -60..-44, z -56..-40)
-    land(g, b, -52, -36); // south of it
+    land(g, a, -76, -60); // north of block-1b (x -84..-68, z -56..-40)
+    land(g, b, -76, -36); // south of it
     shootAt(g, a, b, 'torso');
     seconds(g, 0.1);
     expect(b.hp).toBe(RULES.hp);

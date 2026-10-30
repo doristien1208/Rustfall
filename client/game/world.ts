@@ -1,15 +1,16 @@
 // Draws the map from shared/map/layout.ts with the M2 assets. Every static shape becomes textured
 // geometry with world-space UVs (so a texture keeps its real size on any wall), merged into one mesh
-// per surface material and tinted per shape with vertex colours; windows, tree canopies and props are
-// instanced, props with three levels of detail (企劃 十). Lit by the sky HDRI and a sun whose shadow
-// box follows the camera. Used by the game and the map viewer.
+// per surface material and tinted per shape with vertex colours (darker inside the buildings one can
+// enter: the sky light does not reach in there); windows, tree canopies and props are instanced, props
+// with three levels of detail (企劃 十). Lit by the sky HDRI and a sun whose shadow box follows the
+// camera. Used by the game and the map viewer.
 
 import { InstancedMesh2 } from '@three.ez/instanced-mesh';
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
-import { bottom, type Shape } from '../../shared/map/geom';
+import { bottom, subtract, type Rect, type Shape } from '../../shared/map/geom';
 import { LIGHT_PROPS } from '../../shared/map/items';
-import { HOLES, LADDERS, MAP_HALF, PROPS, SHAPES, ZONES } from '../../shared/map/layout';
+import { HOLES, INTERIORS, LADDERS, MAP_HALF, PROPS, SHAPES, ZONES } from '../../shared/map/layout';
 import type { Assets } from './assets';
 import type { Preset } from './quality';
 
@@ -62,7 +63,9 @@ class Builder {
     this.pos.push(x, y, z);
     this.nor.push(nx, ny, nz);
     this.uv.push(u / this.tile, v / this.tile);
-    this.col.push(this.c.r, this.c.g, this.c.b);
+    // (ceilings, facing down, get little light anyway: darker still they read as holes)
+    const k = ny < -0.5 ? 1 : shadeAt(x, y, z);
+    this.col.push(this.c.r * k, this.c.g * k, this.c.b * k);
     return this.pos.length / 3 - 1;
   }
 
@@ -132,6 +135,22 @@ class Builder {
   }
 }
 
+/**
+ * How bright a surface inside a roofed building one can enter is drawn, against one outside. With
+ * shadows the roof already keeps the sun out; without them (low quality) this is all that does.
+ */
+const INDOORS = 0.75;
+
+/** Brightness factor at a point: INDOORS inside the outer walls and under the roof, else 1. */
+function shadeAt(x: number, y: number, z: number): number {
+  const e = 1e-3;
+  for (const r of INTERIORS) {
+    if (r.roof === 0 || y > r.roof - 0.05) continue;
+    if (x > r.x0 + r.t - e && x < r.x1 - r.t + e && z > r.z0 + r.t - e && z < r.z1 - r.t + e) return INDOORS;
+  }
+  return 1;
+}
+
 /** Stable small number from an id (picks a building's look). */
 function hash(s: string): number {
   let h = 2166136261;
@@ -145,9 +164,10 @@ const PLASTER = ['#ddd5c6', '#cbc1b0', '#c3c6c2', '#d8c8b0', '#bdb6aa', '#d3cdbf
 export function look(s: Shape): [string, string] | null {
   if (s.hidden || s.kind === 'canopy' || s.kind === 'trunk') return null;
   const h = hash(s.id);
-  if (s.mat) return [s.mat, s.kind === 'wall' ? '#bdb8ae' : '#ffffff'];
+  if (s.mat) return [s.mat, s.tint ?? (s.kind === 'wall' ? '#bdb8ae' : '#ffffff')];
   switch (s.kind) {
     case 'building':
+    case 'room':
       return h % 3 === 0 ? ['brick', '#ffffff'] : ['plaster', PLASTER[h % PLASTER.length]!];
     case 'lookout':
       if (s.shape === 'cyl') return s.id === 'cooling-tower' ? ['concrete', '#cfcbc2'] : ['rustmetal', '#ffffff'];
@@ -179,7 +199,6 @@ export function look(s: Shape): [string, string] | null {
 
 // ---- Ground ---------------------------------------------------------------------------------------
 
-type Rect = [number, number, number, number];
 const H = MAP_HALF;
 
 /** Ground surfaces; a later one covers an earlier one where they overlap. */
@@ -195,22 +214,9 @@ const GROUND: { r: Rect; mat: string; tint: string }[] = [
   { r: [-92, 18, -62, 50], mat: 'grass', tint: '#c4c8a8' }, // park
   { r: [24, -47, 108, 21], mat: 'concrete', tint: '#d6d2c8' }, // hall floor
   { r: [-H, ZONES.forestNorthZ, H, H], mat: 'grass', tint: '#a3a88c' }, // forest floor
+  // the ground floors of the buildings one can enter, inside their walls
+  ...INTERIORS.map((b) => ({ r: [b.x0 + b.t, b.z0 + b.t, b.x1 - b.t, b.z1 - b.t] as Rect, mat: b.floor.mat, tint: b.floor.tint ?? '#ffffff' })),
 ];
-
-/** Pieces of `a` outside `cut`. */
-function subtract(a: Rect, cut: Rect): Rect[] {
-  const [x0, z0, x1, z1] = a;
-  const [cx0, cz0, cx1, cz1] = cut;
-  if (cx0 >= x1 || cx1 <= x0 || cz0 >= z1 || cz1 <= z0) return [a];
-  const out: Rect[] = [];
-  if (cz0 > z0) out.push([x0, z0, x1, cz0]);
-  if (cz1 < z1) out.push([x0, cz1, x1, z1]);
-  const mz0 = Math.max(z0, cz0);
-  const mz1 = Math.min(z1, cz1);
-  if (cx0 > x0) out.push([x0, mz0, cx0, mz1]);
-  if (cx1 < x1) out.push([cx1, mz0, x1, mz1]);
-  return out;
-}
 
 /** The ground's surface material at (x, z) (the last patch that covers it). */
 export function groundAt(x: number, z: number): string {

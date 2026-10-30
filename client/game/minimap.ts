@@ -7,6 +7,7 @@ import { HOLES, MAP_HALF, SHAPES, TUNNELS, ZONES } from '../../shared/map/layout
 /** Map colours by kind (roofs seen from above). */
 const COLORS: Record<Shape['kind'], string> = {
   building: '#8a8a85',
+  room: '#8a8a85',
   lookout: '#4f7f78',
   parapet: '#76736c',
   access: '#6e6f6b',

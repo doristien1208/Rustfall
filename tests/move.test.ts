@@ -23,8 +23,8 @@ describe('movement', () => {
   });
 
   it('cannot walk through a building', () => {
-    // block-1c spans x -60..-44, z -56..-40; walk south into it from the avenue
-    const s = run(newMoveState(-52, 0, -30), { mz: 1, yaw: yawTo(0, -1) }, 3);
+    // block-1b spans x -84..-68, z -56..-40; walk north into it from the avenue
+    const s = run(newMoveState(-76, 0, -30), { mz: 1, yaw: yawTo(0, -1) }, 3);
     expect(s.z).toBeGreaterThanOrEqual(-40 + RULES.move.radius - 0.01);
   });
 

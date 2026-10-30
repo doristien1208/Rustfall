@@ -1,8 +1,8 @@
-// M0 grey-box draft of the one map: 240 × 240 m, abandoned city (west), rail yard (centre),
-// abandoned factory (east), forest strip (south). Buildings are solid blocks for now; their
-// interiors come in M1/M2. Every number here is a draft to be tuned by play-testing.
+// The one map: 240 × 240 m, abandoned city (west), rail yard (centre), abandoned factory (east),
+// forest strip (south). Most buildings are solid blocks; the factory hall and four more (INTERIORS)
+// can be gone into. Every number here is a draft to be tuned by play-testing.
 
-import type { Box, Cyl, Kind, Shape, Vec3 } from './geom';
+import { subtract, type Box, type Cyl, type Kind, type Rect, type Shape, type Vec3 } from './geom';
 
 export const MAP_HALF = 120;
 /** x of the city / rail-yard and rail-yard / factory boundaries, z where the forest strip starts. */
@@ -82,7 +82,34 @@ export interface Tunnel {
   points: [number, number][];
 }
 
+/** A building players and computer enemies can go into (企劃 六): drawn darker inside, walked into by the tests. */
+export interface Interior {
+  id: string;
+  name: string;
+  /** Outline: the outer faces of its walls. */
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  /** Thickness of the outer walls. */
+  t: number;
+  /** Top of the roof; 0 when it is open to the sky. */
+  roof: number;
+  /** The ground floor's surface. */
+  floor: Skin;
+  /** A spot just outside each ground-floor door, and one inside they all lead to. */
+  doors: { x: number; z: number }[];
+  inside: { x: number; z: number };
+}
+
+/** Surface material and tint of a building's pieces. */
+export interface Skin {
+  mat: string;
+  tint?: string;
+}
+
 const shapes: Shape[] = [];
+const interiors: Interior[] = [];
 
 function box(id: string, kind: Kind, x0: number, z0: number, x1: number, z1: number, h: number, y?: number): Box {
   const s: Box = { shape: 'box', id, kind, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, h, opaque: true };
@@ -190,12 +217,13 @@ function steps(id: string, x: number, z: number, ux: number, uz: number, width: 
 }
 
 /**
- * An outside fire escape up a building face: flights of 10 steps zig-zagging in two lanes (the first
- * against the wall), with landings at both ends. `p` is where the first flight starts on the face,
- * (ux, uz) the run along the face, (nx, nz) away from the building. An odd number of flights ends on
- * the far landing, which should line up with an opening in the roof parapet.
+ * Switchback stairs (an outside fire escape up a building face, or a stairwell inside one): flights of
+ * 10 steps zig-zagging in two lanes 1.2 m wide (the first against the wall), with landings at both
+ * ends. `p` is where the first flight starts on the face, (ux, uz) the run along the face, (nx, nz)
+ * away from it. The whole thing takes 5.4 m along the face and 2.4 m out. An odd number of flights
+ * ends on the far landing, an even number on the near one (2.4 m × 1.2 m just before `p`).
  */
-function fireEscape(id: string, px: number, pz: number, ux: number, uz: number, nx: number, nz: number, height: number, flights: number): void {
+function switchback(id: string, px: number, pz: number, ux: number, uz: number, nx: number, nz: number, height: number, flights: number, stepMat = 'rustmetal', landingMat = 'grate'): void {
   const lane = 1.2;
   const run = 3;
   const rise = height / flights;
@@ -204,8 +232,8 @@ function fireEscape(id: string, px: number, pz: number, ux: number, uz: number, 
     const laneOff = (k % 2 === 0 ? 0.5 : 1.5) * lane;
     const cx = px + nx * laneOff;
     const cz = pz + nz * laneOff;
-    if (k % 2 === 0) steps(`${id}-f${k}`, cx, cz, ux, uz, lane, 10, run / 10, rise / 10, base);
-    else steps(`${id}-f${k}`, cx + ux * run, cz + uz * run, -ux, -uz, lane, 10, run / 10, rise / 10, base);
+    if (k % 2 === 0) steps(`${id}-f${k}`, cx, cz, ux, uz, lane, 10, run / 10, rise / 10, base, base, stepMat);
+    else steps(`${id}-f${k}`, cx + ux * run, cz + uz * run, -ux, -uz, lane, 10, run / 10, rise / 10, base, base, stepMat);
     // landing at the end of this flight, across both lanes
     const at = k % 2 === 0 ? run : -lane;
     const lx0 = px + ux * at;
@@ -214,8 +242,51 @@ function fireEscape(id: string, px: number, pz: number, ux: number, uz: number, 
     const lz1 = pz + uz * (at + lane) + nz * 2 * lane;
     const top = base + rise;
     const l = box(`${id}-land${k}`, 'stair', Math.min(lx0, lx1), Math.min(lz0, lz1), Math.max(lx0, lx1), Math.max(lz0, lz1), 0.2, top - 0.2);
-    l.mat = 'grate';
+    l.mat = landingMat;
   }
+}
+
+/** A box of a building one can go into, in its skin. */
+function part(id: string, x0: number, z0: number, x1: number, z1: number, h: number, y: number, skin: Skin): Box {
+  const b = box(id, 'room', x0, z0, x1, z1, h, y || undefined);
+  b.mat = skin.mat;
+  if (skin.tint) b.tint = skin.tint;
+  return b;
+}
+
+/** An opening in a wall: a column [centre, width] cut by gaps [bottom, top] (a door from 0, windows above). */
+type Opening = [number, number, [number, number][]];
+
+/**
+ * A wall along x (`alongX`) or z from `a` to `b` at `at`, `t` thick and `h` high from `y`, with openings
+ * (their heights counted from `y`): full-height pieces between the openings, and in each opening the
+ * parts below, between and above its gaps.
+ */
+function openWall(id: string, alongX: boolean, a: number, b: number, at: number, t: number, h: number, openings: Opening[], skin: Skin, y = 0): void {
+  const piece = (k: string, p0: number, p1: number, y0: number, y1: number) => {
+    if (p1 - p0 < 0.05 || y1 - y0 < 0.05) return;
+    if (alongX) part(`${id}-${k}`, p0, at - t / 2, p1, at + t / 2, y1 - y0, y + y0, skin);
+    else part(`${id}-${k}`, at - t / 2, p0, at + t / 2, p1, y1 - y0, y + y0, skin);
+  };
+  let p = a;
+  for (const [i, [c, w, gaps]] of [...openings].sort((m, n) => m[0] - n[0]).entries()) {
+    piece(`p${i}`, p, c - w / 2, 0, h);
+    let top = 0;
+    for (const [j, [g0, g1]] of [...gaps].sort((m, n) => m[0] - n[0]).entries()) {
+      piece(`o${i}-${j}`, c - w / 2, c + w / 2, top, g0);
+      top = g1;
+    }
+    piece(`o${i}-top`, c - w / 2, c + w / 2, top, h);
+    p = c + w / 2;
+  }
+  piece('end', p, b, 0, h);
+}
+
+/** A floor or roof slab over a rectangle, its top at `top`, open over the holes (stairwells). */
+function floorSlab(id: string, r: Rect, top: number, thick: number, holes: Rect[], skin: Skin): void {
+  let pieces: Rect[] = [r];
+  for (const h of holes) pieces = pieces.flatMap((p) => subtract(p, h));
+  pieces.forEach(([x0, z0, x1, z1], i) => part(`${id}-${i}`, x0, z0, x1, z1, thick, top - thick, skin));
 }
 
 function barrier(id: string, x: number, z: number, alongZ = false): void {
@@ -265,7 +336,7 @@ box('shop-3', 'building', -50, -84, -40, -72, 8);
 // Two rows of blocks either side of the avenue (z -29..-18).
 box('block-1a', 'building', -108, -56, -92, -40, 12);
 box('block-1b', 'building', -84, -56, -68, -40, 15);
-box('block-1c', 'building', -60, -56, -44, -40, 9);
+cornerShop();
 box('block-1d', 'building', -36, -56, -20, -40, 12);
 box('block-2a', 'building', -108, -6, -92, 10, 9);
 box('block-2b', 'building', -84, -6, -68, 10, 12);
@@ -273,7 +344,7 @@ box('block-2c', 'building', -60, -6, -44, 10, 15);
 box('block-2d', 'building', -36, -6, -20, 10, 9);
 // South of the blocks: a cellar entrance block, a collapsed building, a small park.
 box('block-3a', 'building', -110, 22, -94, 38, 9);
-box('ruin-3b', 'building', -62, 20, -46, 34, 5);
+ruin();
 box('block-3c', 'building', -36, 18, -22, 32, 10);
 const hotel = box('hotel', 'lookout', -100, 53, -36, 69, 30);
 box('kiosk', 'building', -30, 78, -18, 92, 6);
@@ -336,10 +407,10 @@ container('cont-y3', 3.5, 76, true);
 const furnace = cyl('furnace', 'lookout', 84, -87, 9, 36);
 box('furnace-stairs', 'access', 97, -96, 104, -79, 34);
 box('shed-north', 'building', 24, -104, 58, -82, 9);
-box('warehouse', 'building', 24, -72, 46, -56, 8);
+warehouse();
 box('pump-house', 'building', 60, -72, 74, -60, 6);
 hallInterior();
-box('office', 'building', 64, 32, 84, 48, 12);
+officeBlock();
 cyl('tank-1', 'tank', 31, 62, 4.5, 10);
 cyl('tank-2', 'tank', 43, 70, 4.5, 10);
 cyl('tank-3', 'tank', 32, 78, 4.5, 10);
@@ -388,11 +459,207 @@ function hallInterior(): void {
   steps('hall-stair-se', 104, z1 - t / 2 - 2.6, -1, 0, 1.2, 20, 0.3, 0.3, 0, 0, 'grate');
 }
 
+// ---- Buildings to go into (企劃 六: fights indoors) ----------------------------------------------
+// Walls 0.3 m thick with real doors and windows (you see and shoot through them), floors joined by
+// switchback stairs. Computer enemies walk the ground floors only (nav.ts), where their 1 m grid keeps
+// 0.45 m off walls: a door there is 2 m wide on a half metre (one free cell) or 3 m on a whole one (two).
+
+/** The corner shop on the avenue (block-1c): a shop and a back room below, a flat above. */
+function cornerShop(): void {
+  const [x0, z0, x1, z1, H, t] = [-60, -56, -44, -40, 9, 0.3];
+  const up = 4.5; // the flat's floor
+  const wall: Skin = { mat: 'plaster', tint: '#d8c8b0' };
+  const inner: Skin = { mat: 'plaster', tint: '#e4ddcf' };
+  const win: [number, number] = [up + 1, up + 2.5];
+  const low: [number, number] = [1.2, 2.4];
+  // the shop front on the avenue (a door between two shop windows), a back door north, a side door east
+  openWall('shop-s', true, x0, x1, z1 - t / 2, t, H, [[-57, 2.4, [[0.9, 2.6], win]], [-52, 3, [[0, 2.6], win]], [-47, 2.4, [[0.9, 2.6], win]]], wall);
+  openWall('shop-n', true, x0, x1, z0 + t / 2, t, H, [[-56, 1.4, [win]], [-52, 1.4, [low, win]], [-48.5, 2, [[0, 2.4], win]]], wall);
+  openWall('shop-w', false, z0 + t, z1 - t, x0 + t / 2, t, H, [[-53, 1.4, [win]], [-45, 1.4, [low, win]]], wall);
+  openWall('shop-e', false, z0 + t, z1 - t, x1 - t / 2, t, H, [[-54, 1.4, [low, win]], [-50.5, 2, [[0, 2.4], win]], [-44, 1.4, [low, win]]], wall);
+  // stairs up the west wall of the back room (x -59.7..-57.3, z -55.7..-50.3), arriving at its south end
+  switchback('shop-stair', x0 + t, -51.5, 0, -1, 1, 0, up, 2, 'concrete', 'concrete');
+  openWall('shop-back', true, x0 + t, x1 - t, -48.5, 0.2, up - 0.25, [[-55.5, 2, [[0, 2.4]]], [-48.5, 2, [[0, 2.4]]]], inner);
+  floorSlab('shop-floor', [x0 + t, z0 + t, x1 - t, z1 - t], up, 0.25, [[x0 + t, z0 + t, x0 + t + 2.4, -50.3]], { mat: 'concrete', tint: '#e6e1d8' });
+  floorSlab('shop-roof', [x0 + t, z0 + t, x1 - t, z1 - t], H, 0.3, [], { mat: 'concrete', tint: '#c9c4ba' });
+  // upstairs: two rooms
+  openWall('shop-up', false, z0 + t, z1 - t, -52, 0.2, H - 0.3 - up, [[-49, 2, [[0, 2.3]]], [-43, 2, [[0, 2.3]]]], inner, up);
+  // the shop: a counter with a gas bottle behind it, shelves; the back room: crates and the cabinet
+  part('shop-counter', -50, -46.4, -45.6, -45.6, 1.05, 0, { mat: 'plaster', tint: '#bfb3a0' });
+  prop('propane_tank', -47.5, -47.2);
+  prop('steel_frame_shelves_01', -58, -46.5);
+  prop('steel_frame_shelves_01', -58, -44);
+  prop('steel_frame_shelves_01', -55, -44.5, Math.PI / 2);
+  prop('drawer_cabinet', -46, -55.2);
+  prop('wooden_crate_02', -50.5, -54.5, Math.PI / 2);
+  prop('wooden_crate_01', -50.2, -53.5, 0.4);
+  prop('cardboard_box_01', -51.5, -53.6, 1.1);
+  prop('wooden_crate_02', -47, -53, 0, up);
+  prop('steel_frame_shelves_01', -56, -42, 0, up);
+  prop('metal_tool_chest', -50, -41, 0, up);
+  prop('cardboard_box_01', -48.5, -44, 0.7, up);
+  interiors.push({
+    id: 'block-1c',
+    name: '街角商店',
+    x0,
+    z0,
+    x1,
+    z1,
+    t,
+    roof: H,
+    floor: { mat: 'tiles', tint: '#c9c2b4' },
+    doors: [
+      { x: -52, z: -38.5 },
+      { x: -48.5, z: -57.5 },
+      { x: -42.5, z: -50.5 },
+    ],
+    inside: { x: -52, z: -44 },
+  });
+}
+
+/** A collapsed building by the park (ruin-3b): broken brick walls, open to the sky but one corner, rubble. */
+function ruin(): void {
+  const [x0, z0, x1, z1, t] = [-62, 20, -46, 34, 0.4];
+  const brick: Skin = { mat: 'brick', tint: '#c9b9a6' };
+  const win: [number, number] = [1.1, 2.4];
+  openWall('ruin-n', true, x0, x1, z0 + t / 2, t, 4.2, [[-59, 1.4, [win]], [-53.5, 4, [[0, 4.2]]], [-49, 1.4, [win]]], brick);
+  // the south wall fell: a low stub, a 6 m gap, a piece still standing
+  openWall('ruin-s', true, x0, x1, z1 - t / 2, t, 2.6, [[-60, 4, [[1.3, 2.6]]], [-53, 6, [[0, 2.6]]]], brick);
+  openWall('ruin-w', false, z0 + t, z1 - t, x0 + t / 2, t, 3.4, [[23, 1.4, [win]], [27, 3, [[0, 3.4]]], [31, 1.4, [win]]], brick);
+  openWall('ruin-e', false, z0 + t, z1 - t, x1 - t / 2, t, 4.2, [[24, 1.4, [win]], [30.5, 2.2, [[0, 2.6]]]], brick);
+  part('ruin-in', -56.15, z0 + t, -55.85, 26.5, 2.2, 0, brick);
+  box('ruin-rubble-1', 'rubble', -60, 29, -57.5, 31, 1.1);
+  box('ruin-rubble-2', 'rubble', -51, 23, -49, 25, 0.9);
+  part('ruin-roof', -52, z0 + t, x1 - t, 25.5, 0.3, 3.9, { mat: 'concrete', tint: '#b9b3a8' });
+  prop('barrel_03', -48, 32);
+  interiors.push({
+    id: 'ruin-3b',
+    name: '坍塌廢墟',
+    x0,
+    z0,
+    x1,
+    z1,
+    t,
+    roof: 0,
+    floor: { mat: 'gravel', tint: '#b3ada2' },
+    doors: [
+      { x: -53.5, z: 18.5 },
+      { x: -63.5, z: 27 },
+      { x: -44.5, z: 30.5 },
+    ],
+    inside: { x: -52, z: 29 },
+  });
+}
+
+/** The warehouse (factory, north): one tall room of shelf rows with two loading doors, an office in a corner. */
+function warehouse(): void {
+  const [x0, z0, x1, z1, H, t] = [24, -72, 46, -56, 8, 0.3];
+  const sheet: Skin = { mat: 'corrugated', tint: '#a8a196' };
+  const high: [number, number] = [5.2, 6.4];
+  openWall('wh-n', true, x0, x1, z0 + t / 2, t, H, [[30, 1.6, [high]], [35, 1.6, [high]], [40.5, 2, [[0, 2.4]]]], sheet);
+  openWall('wh-s', true, x0, x1, z1 - t / 2, t, H, [[30, 4, [[0, 4.5]]], [38, 1.6, [high]], [42, 1.6, [high]]], sheet);
+  openWall('wh-w', false, z0 + t, z1 - t, x0 + t / 2, t, H, [[-67, 1.6, [high]], [-62.5, 2, [[0, 2.4]]]], sheet);
+  openWall('wh-e', false, z0 + t, z1 - t, x1 - t / 2, t, H, [[-69, 1.6, [high]], [-64, 4, [[0, 4.5]]], [-59, 1.6, [high]]], sheet);
+  // the roof in three bands with two skylights between them
+  for (const [i, [a, b]] of [[x0 + t, 30.5], [32, 37.5], [39, x1 - t]].entries()) part(`wh-roof${i}`, a!, z0 + t, b!, z1 - t, 0.3, H - 0.3, sheet);
+  // the office in the north-east corner: 3 m walls, open above, its own door to the outside
+  const office: Skin = { mat: 'plaster', tint: '#cfc8b8' };
+  openWall('wh-office-s', true, 38, x1 - t, -67, 0.2, 3, [[41.5, 2, [[0, 2.2]]], [44, 1.4, [[1, 2]]]], office);
+  openWall('wh-office-w', false, z0 + t, -67.1, 38, 0.2, 3, [[-69.5, 1.2, [[1, 2]]]], office);
+  for (const z of [-70.5, -69.2, -67.9, -61.5, -60.2, -58.9]) prop('steel_frame_shelves_01', 33, z, Math.PI / 2);
+  for (const z of [-65, -63.7]) prop('steel_frame_shelves_01', 36.5, z, Math.PI / 2);
+  prop('wooden_crate_02', 27, -68);
+  prop('wooden_crate_01', 28.1, -67.7, 0.6);
+  prop('cardboard_box_01', 26.2, -68.3, 2.1);
+  prop('wooden_crate_02', 42, -60, Math.PI / 2);
+  prop('wooden_crate_01', 42.3, -58.9, 1.3);
+  prop('barrel_03', 26, -58);
+  prop('barrel_03', 26.7, -57.8);
+  prop('drawer_cabinet', 44.5, -71.1);
+  interiors.push({
+    id: 'warehouse',
+    name: '倉庫',
+    x0,
+    z0,
+    x1,
+    z1,
+    t,
+    roof: H,
+    floor: { mat: 'concrete', tint: '#c4c0b6' },
+    doors: [
+      { x: 30, z: -54.5 },
+      { x: 47.5, z: -64 },
+      { x: 22.5, z: -62.5 },
+      { x: 40.5, z: -73.5 },
+    ],
+    inside: { x: 34.5, z: -63.5 },
+  });
+}
+
+/** The office block (factory, south): three floors of rooms beside a stairwell, windows all round. */
+function officeBlock(): void {
+  const [x0, z0, x1, z1, H, t] = [64, 32, 84, 48, 12, 0.3];
+  const wall: Skin = { mat: 'plaster', tint: '#c3c6c2' };
+  const inner: Skin = { mat: 'plaster', tint: '#dcdad2' };
+  const tiles: Skin = { mat: 'tiles', tint: '#b9b5ac' };
+  const win: [number, number][] = [[1, 2.2], [5, 6.2], [9, 10.2]];
+  const w = (c: number): Opening => [c, 1.4, win];
+  const door = (c: number, width = 2): Opening => [c, width, [[0, 2.4], ...win.slice(1)]];
+  openWall('office-n', true, x0, x1, z0 + t / 2, t, H, [w(68), w(72), door(78.5), w(82)], wall);
+  openWall('office-s', true, x0, x1, z1 - t / 2, t, H, [w(66), door(70, 3), w(76), w(80)], wall);
+  openWall('office-w', false, z0 + t, z1 - t, x0 + t / 2, t, H, [w(36), w(44)], wall);
+  openWall('office-e', false, z0 + t, z1 - t, x1 - t / 2, t, H, [w(36), w(40), door(44.5)], wall);
+  // the stairwell up the west wall (x 64.3..66.7, z 34.2..39.6): floors at 4 and 8 m, railed off
+  switchback('office-stair', x0 + t, 38.4, 0, -1, 1, 0, 8, 4, 'concrete', 'concrete');
+  const well: Rect = [x0 + t, 34.2, 66.7, 39.6];
+  for (const [i, top] of [4, 8].entries()) {
+    floorSlab(`office-f${i + 1}`, [x0 + t, z0 + t, x1 - t, z1 - t], top, 0.25, [well], tiles);
+    part(`office-rail${i + 1}e`, 66.7, 34.2, 66.85, 38.4, 1, top, inner);
+    part(`office-rail${i + 1}n`, x0 + t, 34.05, 66.85, 34.2, 1, top, inner);
+  }
+  floorSlab('office-roof', [x0 + t, z0 + t, x1 - t, z1 - t], H, 0.3, [], { mat: 'concrete', tint: '#bfbab0' });
+  // ground floor: a lobby (south door, stairs) and a back hall (north and east doors)
+  openWall('office-g', false, z0 + t, z1 - t, 74, 0.2, 3.75, [[36.5, 2, [[0, 2.4]]], [44.5, 2, [[0, 2.4]]]], inner);
+  // first floor: a corridor wall across, the north half in two rooms
+  openWall('office-1a', true, x0 + t, x1 - t, 42, 0.2, 3.75, [[70, 2, [[0, 2.4]]], [80, 2, [[0, 2.4]]]], inner, 4);
+  openWall('office-1b', false, z0 + t, 41.9, 75, 0.2, 3.75, [[37, 2, [[0, 2.4]]]], inner, 4);
+  // second floor: open, a room in the south-west corner and a desk-high partition
+  openWall('office-2a', true, x0 + t, 72.1, 42, 0.2, 3.7, [[68, 2, [[0, 2.4]]]], inner, 8);
+  openWall('office-2b', false, 42.1, z1 - t, 72, 0.2, 3.7, [[45, 2, [[0, 2.4]]]], inner, 8);
+  part('office-desk', 70, 37.9, 78, 38.1, 1.1, 8, inner);
+  prop('barrel_03', 82.6, 33.4);
+  prop('metal_tool_chest', 67.5, 46.9);
+  prop('wooden_crate_02', 79, 46.5, Math.PI / 2);
+  prop('steel_frame_shelves_01', 80, 34, 0, 4);
+  prop('wooden_crate_02', 70, 45, 0, 4);
+  prop('cardboard_box_01', 71, 44.4, 0.5, 4);
+  prop('drawer_cabinet', 82.9, 46.9, 0, 8);
+  prop('wooden_crate_02', 76, 44, Math.PI / 2, 8);
+  prop('wooden_crate_01', 76.4, 45.1, 2.2, 8);
+  interiors.push({
+    id: 'office',
+    name: '辦公樓',
+    x0,
+    z0,
+    x1,
+    z1,
+    t,
+    roof: H,
+    floor: tiles,
+    doors: [
+      { x: 70, z: 49.5 },
+      { x: 78.5, z: 30.5 },
+      { x: 85.5, z: 44.5 },
+    ],
+    inside: { x: 70, z: 44 },
+  });
+}
+
 // ---- Fire escapes: the way up the tower block and the hotel (slow and in the open) ----------
 // Towers: south face z = -90, parapet opening centred at x = -85.4; 15 flights of 3 m.
-fireEscape('fire-towers', -89, -90, 1, 0, 0, 1, 45, 15);
+switchback('fire-towers', -89, -90, 1, 0, 0, 1, 45, 15);
 // Hotel: east face x = -36, parapet opening centred at z = 57.9; 11 flights of 2.73 m.
-fireEscape('fire-hotel', -36, 54.3, 0, 1, 1, 0, 30, 11);
+switchback('fire-hotel', -36, 54.3, 0, 1, 1, 0, 30, 11);
 
 // ---- The culvert under the rail yard (企劃 六: a safe crossing for pistol players) -------------
 // Stairwells at both ends go down 4 m; the tunnel runs x -20..20 at z 36..40, roofed by ground slabs.
@@ -454,9 +721,10 @@ export const HOLES: Hole[] = [
     // (plastic crates left out: their far LOD stays at 10k triangles)
     if (rand() < 0.5) prop('cardboard_box_01', x + 0.4, z - 0.9, rand() * Math.PI * 2);
   }
-  // inside the hall: shelf rows, tool chests, cabinets (health packs go in cabinets in M4)
+  // inside the hall: shelf rows, tool chests, two of the five cabinets with health packs (the other
+  // three are in the corner shop, the warehouse and the office block)
   for (const z of [-30, -6, 8]) for (const x of [32, 34, 46, 48]) prop('steel_frame_shelves_01', x, z, Q);
-  for (const [x, z] of [[74, -40], [100, -40], [100, 14], [30, 14], [56, -20]] as const) prop('drawer_cabinet', x, z, 0);
+  for (const [x, z] of [[74, -40], [100, 14]] as const) prop('drawer_cabinet', x, z, 0);
   for (const [x, z] of [[78, 10], [90, -8], [40, -40]] as const) prop('metal_tool_chest', x, z, 0);
   // street furniture
   for (const [x, z] of [[-90, -33], [-52, -33], [-30, -14], [-96, 12], [-16, -84], [60, 24], [86, 52], [20, -76]] as const) prop('utility_box_01', x, z, 0);
@@ -485,6 +753,8 @@ export const HOLES: Hole[] = [
 /** Is this spot of ground clear of solid shapes (for scattering clutter)? */
 function fitsGround(x: number, z: number): boolean {
   if (HOLES.some((h) => x > h.x0 - 1 && x < h.x1 + 1 && z > h.z0 - 1 && z < h.z1 + 1)) return false;
+  // not in the buildings one can enter (kept as when they were solid, so the scatter stays the same)
+  if (interiors.some((r) => x > r.x0 - 0.6 && x < r.x1 + 0.6 && z > r.z0 - 0.6 && z < r.z1 + 0.6)) return false;
   return !shapes.some((s) => !s.soft && (s.y ?? 0) <= 0.1 && (s.shape === 'box' ? Math.abs(x - s.x) < s.w / 2 + 0.6 && Math.abs(z - s.z) < s.d / 2 + 0.6 : Math.hypot(x - s.x, z - s.z) < s.r + 0.6));
 }
 
@@ -596,6 +866,7 @@ export const LADDERS: Ladder[] = [
 
 export const SHAPES: readonly Shape[] = shapes;
 export const PROPS: readonly Placement[] = placements;
+export const INTERIORS: readonly Interior[] = interiors;
 
 /** Is (x, z) over an opening in the ground? */
 export function inHole(x: number, z: number): boolean {
