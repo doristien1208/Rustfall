@@ -597,6 +597,11 @@ canvas.game {
   margin: 0 0 4px;
 }
 
+.overlay.dropmap .sub.warn {
+  color: #ffb070;
+  font-weight: 600;
+}
+
 .mapwrap {
   position: relative;
   width: min(560px, 80vh, 92vw);

@@ -9,7 +9,7 @@ import { DROP_POINTS, EXPLOSIVES, GEAR_SPOTS, PACK_SPOTS } from '../shared/map/i
 import { INTERIORS } from '../shared/map/layout';
 import { fits, floorAt } from '../shared/sim/collide';
 import { newMoveState } from '../shared/sim/move';
-import { Game, type GameEvent, type Player, type PlayerInput } from '../shared/sim/game';
+import { DROP_NUDGE, Game, landingSpot, type GameEvent, type Player, type PlayerInput } from '../shared/sim/game';
 import { freeAt } from '../shared/sim/nav';
 
 let seq = 0;
@@ -308,5 +308,18 @@ describe('air drops', () => {
     }
     // open ground stays as chosen
     expect(g.landingSpot(-64, -23.5)).toEqual({ x: -64, z: -23.5 });
+  });
+
+  it('a pick on a roof would move far (the drop map asks for another pick); one beside a wall only a little', () => {
+    const moved = (x: number, z: number) => {
+      const s = landingSpot(x, z);
+      return Math.hypot(s.x - x, s.z - z);
+    };
+    // the office block, block-1b, the hall under a roof band
+    for (const [x, z] of [[74, 40], [-76, -48], [66, -40]] as const) expect(moved(x, z), `${x}, ${z}`).toBeGreaterThan(DROP_NUDGE);
+    // 20 cm off block-1b's south wall: a small nudge, taken without asking
+    expect(moved(-76, -39.8)).toBeGreaterThan(0);
+    expect(moved(-76, -39.8)).toBeLessThanOrEqual(DROP_NUDGE);
+    expect(moved(-64, -23.5)).toBe(0);
   });
 });

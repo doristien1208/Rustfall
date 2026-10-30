@@ -25,7 +25,8 @@ export class Hud {
   private hitHead = false;
   private hurt = 0;
   private hurtDirs: { a: number; until: number }[] = [];
-  private dropPick: ((x: number, z: number) => void) | null = null;
+  /** Called with a picked drop point; returns why it cannot be had (the map stays open), or null. */
+  private dropPick: ((x: number, z: number) => string | null) | null = null;
   private chosen: { x: number; z: number } | null = null;
 
   constructor(parent: HTMLElement) {
@@ -47,7 +48,7 @@ export class Hud {
       <div class="overlay death" data-k="death"></div>
       <div class="overlay dropmap" data-k="dropmap">
         <h2>點地圖選擇降落點</h2>
-        <p class="sub">選定後不可更改；降落中無敵，落地有 1 秒保護。</p>
+        <p class="sub">只能降落在露天處；選定後不可更改。降落中無敵，落地有 1 秒保護。</p>
         <div class="mapwrap" data-k="mapwrap"></div>
         <p class="sub" data-k="dropnote"></p>
       </div>
@@ -70,12 +71,18 @@ export class Hud {
       const u = ((e.clientX - r.left) / r.width) * DROP_PX;
       const v = ((e.clientY - r.top) / r.height) * DROP_PX;
       const w = mapToWorld(DROP_PX, u, v);
+      const refused = this.dropPick(w.x, w.z);
+      this.el.dropnote!.classList.toggle('warn', !!refused);
+      if (refused) {
+        this.el.dropnote!.textContent = refused;
+        pin.style.display = 'none';
+        return;
+      }
       this.chosen = w;
       pin.style.left = `${(u / DROP_PX) * 100}%`;
       pin.style.top = `${(v / DROP_PX) * 100}%`;
       pin.style.display = 'block';
       this.el.dropnote!.textContent = '降落點已選定，空投中…';
-      this.dropPick(w.x, w.z);
     });
     this.el.mapwrap!.dataset.pin = '';
   }
@@ -97,11 +104,12 @@ export class Hud {
 
   // ---- overlays -----------------------------------------------------------------------------
 
-  showDropMap(onPick: (x: number, z: number) => void): void {
+  showDropMap(onPick: (x: number, z: number) => string | null): void {
     this.dropPick = onPick;
     this.chosen = null;
     (this.el.mapwrap!.querySelector('.pin') as HTMLElement).style.display = 'none';
     this.el.dropnote!.textContent = '';
+    this.el.dropnote!.classList.remove('warn');
     this.el.dropmap!.classList.add('on');
   }
 

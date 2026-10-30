@@ -9,7 +9,7 @@ import type { BodySnap, Snapshot } from '../../shared/net/snapshot';
 import { EXPLOSIVES, LIGHT_PROPS } from '../../shared/map/items';
 import { BIT, WEAPON_CODE, type PackedInput, type RankRow, type S2C } from '../../shared/protocol';
 import { rayWorld } from '../../shared/sim/collide';
-import { isSprinting, maxHp, type GameEvent, type ItemKind, type ItemState, type KillCause, type PlayerInput } from '../../shared/sim/game';
+import { DROP_NUDGE, isSprinting, landingSpot, maxHp, type GameEvent, type ItemKind, type ItemState, type KillCause, type PlayerInput } from '../../shared/sim/game';
 import { eyeOf, lookDir } from '../../shared/sim/move';
 import { spreadDir, spreadOf } from '../../shared/sim/weapons';
 import type { Net } from '../net';
@@ -480,9 +480,14 @@ export class GameView {
         if (document.pointerLockElement) document.exitPointerLock();
         this.openMenu(false);
         this.hud.showDropMap((x, z) => {
+          // a roof or the inside of a building: the player picks again, rather than being moved to the
+          // nearest open ground without a word (the user's request, 2026-10-31)
+          const spot = landingSpot(x, z);
+          if (Math.hypot(spot.x - x, spot.z - z) > DROP_NUDGE) return '這裡有屋頂或在建築裡，不能降落：請改選露天的地方';
           this.dropSent = true;
           this.net.send({ t: 'drop', x, z });
           this.input.lock();
+          return null;
         });
       }
     }
@@ -775,7 +780,8 @@ export class GameView {
       marks: this.scopeMarks(),
     });
     this.hud.showRank(i.is(KEYS.rank), this.rank, this.me);
-    this.hud.setClickPrompt(!i.active && !this.menuOpen && !this.hud.dropMapOpen && mine?.phase !== 'dead');
+    // not over the loading bar: only once the map is there to play in
+    this.hud.setClickPrompt(!!this.world && !i.active && !this.menuOpen && !this.hud.dropMapOpen && mine?.phase !== 'dead');
     if (this.frameNo % 4 === 0) {
       const pos = p.move ?? (mine && mine.phase !== 'waiting' ? mine : null);
       this.minimap.draw(pos ? { x: pos.x, z: pos.z, yaw: this.yaw } : null, this.crate());

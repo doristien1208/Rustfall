@@ -51,6 +51,32 @@ export function simulateInput(move: MoveState, w: WeaponState, inp: PlayerInput)
   return { scoped, fired, weapon, spread, healed, used };
 }
 
+/**
+ * Where a drop aimed at (x, z) lands: the nearest open ground under open sky (企劃 三: never inside
+ * a building; the user's decision, 2026-10-30: nor through a roof, the hall's included). The drop map
+ * runs it too: a pick that would move more than DROP_NUDGE m is a roof or a building, and the player
+ * is asked to pick again instead (the user's request, 2026-10-31).
+ */
+export function landingSpot(x: number, z: number): { x: number; z: number } {
+  const lim = MAP_HALF - 2;
+  x = Math.max(-lim, Math.min(lim, x));
+  z = Math.max(-lim, Math.min(lim, z));
+  const ok = (cx: number, cz: number) => fits(cx, cz, 0, RULES.drop.height) && !inHole(cx, cz) && floorAt(cx, cz, 0) === 0;
+  if (ok(x, z)) return { x, z };
+  for (let r = 1; r < 60; r += 1) {
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const cx = x + Math.cos(a) * r;
+      const cz = z + Math.sin(a) * r;
+      if (Math.abs(cx) < lim && Math.abs(cz) < lim && ok(cx, cz)) return { x: cx, z: cz };
+    }
+  }
+  return { x: 0, z: 40 };
+}
+
+/** How far a drop may be moved off the picked point without asking (beside a wall or a trunk). */
+export const DROP_NUDGE = 1.5;
+
 /** Most health a body can have: more with a vest on. */
 export function maxHp(p: { vest: boolean }): number {
   return RULES.hp + (p.vest ? RULES.vest.hp : 0);
@@ -294,25 +320,8 @@ export class Game {
     return p.phase === 'waiting' || (p.phase === 'dead' && this.tick >= p.respawnAt);
   }
 
-  /**
-   * Where a drop aimed at (x, z) lands: the nearest open ground under open sky (企劃 三: never inside
-   * a building; the user's decision, 2026-10-30: nor through a roof, the hall's included).
-   */
   landingSpot(x: number, z: number): { x: number; z: number } {
-    const lim = MAP_HALF - 2;
-    x = Math.max(-lim, Math.min(lim, x));
-    z = Math.max(-lim, Math.min(lim, z));
-    const ok = (cx: number, cz: number) => fits(cx, cz, 0, RULES.drop.height) && !inHole(cx, cz) && floorAt(cx, cz, 0) === 0;
-    if (ok(x, z)) return { x, z };
-    for (let r = 1; r < 60; r += 1) {
-      for (let k = 0; k < 16; k++) {
-        const a = (k / 16) * Math.PI * 2;
-        const cx = x + Math.cos(a) * r;
-        const cz = z + Math.sin(a) * r;
-        if (Math.abs(cx) < lim && Math.abs(cz) < lim && ok(cx, cz)) return { x: cx, z: cz };
-      }
-    }
-    return { x: 0, z: 40 };
+    return landingSpot(x, z);
   }
 
   /** Starts an air drop; returns false if the player may not drop now. Once chosen, the point cannot change. */
