@@ -2,6 +2,7 @@
 
 import { MAX_PLAYERS, NAME_MAX, NAME_MIN, VERSION } from '../../shared/constants';
 import type { RecordRow, RefuseReason } from '../../shared/protocol';
+import { KEYS, keyLabel, type Action } from '../game/input';
 
 const NAME_KEY = 'rustfall.name';
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -39,9 +40,19 @@ export class Entry {
         <button class="primary" data-k="join" disabled>開始遊戲</button>
         <p class="error" data-k="error"></p>
         <details class="keys"><summary>操作說明</summary>
-          <p>WASD 移動・空白鍵 跳（對著矮牆按住可攀上）・C 蹲・Shift 衝刺（開鏡時為屏息）<br>
-          滑鼠左鍵 射擊・按住右鍵 狙擊槍開鏡・1／2 或滾輪 換槍・R 換彈・Tab 排名・Esc 選單<br>
-          走向梯子即可往上爬；被擊倒 6 秒後重新選降落點。</p>
+          <p>${keysHelp()}<br>
+          走向梯子即可往上爬；被擊倒 6 秒後重新選降落點。按鍵可在遊戲中的 Esc 選單裡改。</p>
+        </details>
+        <details class="keys"><summary>素材來源與授權</summary>
+          <ul class="credits">
+            <li>玩家角色〈<a href="https://sketchfab.com/3d-models/military-1-us-f1be5672670d428887eea3b36a6582b0" target="_blank" rel="noopener">MILITARY 1 US</a>〉catOS-catOS，CC BY 4.0</li>
+            <li>電腦敵人〈<a href="https://sketchfab.com/3d-models/terrorist-ccce1abd9086451da3bed9ec30c82c37" target="_blank" rel="noopener">terrorist</a>〉bumstrum，CC BY 4.0</li>
+            <li>狙擊槍〈<a href="https://sketchfab.com/3d-models/sniper-ac84ffacbbb34504a528446e241465f6" target="_blank" rel="noopener">Sniper</a>〉bumstrum，CC BY 4.0</li>
+            <li>手槍與手臂〈<a href="https://sketchfab.com/models/30d1b612b2334a8294b02692b8c10cf1" target="_blank" rel="noopener">animated pistol</a>〉bumstrum，CC BY 4.0</li>
+            <li>以上模型已轉檔、縮減並重新產生貼圖；角色動作來自 Adobe Mixamo</li>
+            <li>道具、材質貼圖、天空：<a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a>（CC0）</li>
+            <li>音效：<a href="https://freesound.org" target="_blank" rel="noopener">Freesound</a> 各作者（CC0）、rubberduck〈100 CC0 SFX #2〉（CC0）</li>
+          </ul>
         </details>
       </div>
       <div class="card records">
@@ -117,4 +128,14 @@ export class Entry {
     join.textContent = this.playing === 0 ? '開始遊戲' : '加入遊戲';
     join.disabled = full;
   }
+}
+
+/** The controls, from the current key bindings. */
+function keysHelp(): string {
+  const k = (a: Action) => esc(keyLabel(KEYS[a]));
+  return [
+    `${k('forward')}${k('left')}${k('back')}${k('right')} 移動・${k('jump')} 跳（對著矮牆按住可攀上）・${k('crouch')} 蹲・${k('sprint')} 衝刺（開鏡時為屏息）`,
+    `滑鼠左鍵 射擊・按住右鍵 狙擊槍開鏡・${k('pistol')}／${k('sniper')} 或滾輪 換槍・${k('reload')} 換彈・${k('rank')} 排名・Esc 選單`,
+    `${k('interact')} 拿補血包（櫃子要按住）・${k('use')} 使用補血包`,
+  ].join('<br>');
 }

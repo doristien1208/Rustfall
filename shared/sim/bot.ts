@@ -89,7 +89,10 @@ export class BotDirector {
   path(a: Point, b: Point): Point[] | null | 'later' {
     if (this.pathBudget <= 0) return 'later';
     this.pathBudget--;
-    return findPath(a, b, 8000);
+    // around fires (企劃 五): a fire's cells are closed to the search while it burns
+    const fires = this.game.burns;
+    const avoid = fires.length ? (x: number, z: number) => fires.some((f) => Math.hypot(x - f.x, z - f.z) <= f.r + 1) : undefined;
+    return findPath(a, b, 8000, avoid);
   }
 
   /** Players who can be fought: alive humans. */

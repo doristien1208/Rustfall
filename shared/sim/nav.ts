@@ -149,6 +149,13 @@ export function walkable(a: Point, b: Point): boolean {
   return true;
 }
 
+/** Does the straight line a→b keep out of the cells `avoid` marks? */
+function clearOf(a: Point, b: Point, avoid: (x: number, z: number) => boolean): boolean {
+  const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5));
+  for (let i = 1; i < n; i++) if (avoid(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n)) return false;
+  return true;
+}
+
 // ---- A* -----------------------------------------------------------------------------------
 
 const gScore = new Float32Array(N * N);
@@ -220,7 +227,7 @@ const NEIGH: [number, number, number][] = [
  * Shortest walk from a to b on the ground, as straight segments (the first point is the first
  * corner to head for, the last is b's cell). Null when b cannot be reached within `maxNodes`.
  */
-export function findPath(a: Point, b: Point, maxNodes = 30000): Point[] | null {
+export function findPath(a: Point, b: Point, maxNodes = 30000, avoid?: (x: number, z: number) => boolean): Point[] | null {
   const start = nearestFree(a.x, a.z, 3);
   const goal = nearestFree(b.x, b.z, 6);
   if (start < 0 || goal < 0) return null;
@@ -253,6 +260,7 @@ export function findPath(a: Point, b: Point, maxNodes = 30000): Point[] | null {
       if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
       const n = nz * N + nx;
       if (BLOCKED[n] || closed[n] === search) continue;
+      if (avoid && avoid(-MAP_HALF + (nx + 0.5) * CELL, -MAP_HALF + (nz + 0.5) * CELL)) continue;
       // no cutting corners past a blocked cell
       if (dx && dz && (BLOCKED[cz * N + nx] || BLOCKED[nz * N + cx])) continue;
       const g = gScore[c]! + cost;
@@ -274,7 +282,7 @@ export function findPath(a: Point, b: Point, maxNodes = 30000): Point[] | null {
   let i = 0;
   while (i < pts.length - 1) {
     let j = pts.length - 1;
-    while (j > i + 1 && !walkable(anchor, pts[j]!)) j--;
+    while (j > i + 1 && !(walkable(anchor, pts[j]!) && (!avoid || clearOf(anchor, pts[j]!, avoid)))) j--;
     out.push(pts[j]!);
     anchor = pts[j]!;
     i = j;

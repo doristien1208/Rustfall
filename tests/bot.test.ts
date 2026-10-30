@@ -155,3 +155,21 @@ describe('computer enemies', () => {
     expect(per).toBeLessThan(2);
   });
 });
+
+describe('paths and fires', () => {
+  it('a path goes round a fire in the way', () => {
+    const a = { x: -100, z: -23.5 };
+    const b = { x: -60, z: -23.5 };
+    // the search keeps 1 m clear of the flames (as the bots ask); the walk must not touch them
+    const fire = { x: -80, z: -23.5, r: 4 };
+    const inFire = (x: number, z: number) => Math.hypot(x - fire.x, z - fire.z) <= fire.r;
+    const path = findPath(a, b, 30000, (x, z) => Math.hypot(x - fire.x, z - fire.z) <= fire.r + 1)!;
+    expect(path).not.toBeNull();
+    let at = a;
+    for (const p of path) {
+      const n = Math.ceil(Math.hypot(p.x - at.x, p.z - at.z) / 0.25);
+      for (let i = 0; i <= n; i++) expect(inFire(at.x + ((p.x - at.x) * i) / n, at.z + ((p.z - at.z) * i) / n)).toBe(false);
+      at = p;
+    }
+  });
+});

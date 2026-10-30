@@ -1,7 +1,8 @@
-// Keyboard and mouse for the first-person view. Keys are read by KeyboardEvent.code, so the layout of
-// the keyboard (and an IME) does not matter. M1 bindings are fixed; a key editor can come later.
+// Keyboard and mouse for the first-person view. Keys are read by KeyboardEvent.code (their place on
+// the keyboard), so the layout and an IME do not matter. Every action can be rebound in the pause menu;
+// bindings are kept in this browser. The mouse buttons are fixed: left fires, right holds the scope.
 
-export const KEYS = {
+export const DEFAULT_KEYS = {
   forward: 'KeyW',
   back: 'KeyS',
   left: 'KeyA',
@@ -12,12 +13,87 @@ export const KEYS = {
   reload: 'KeyR',
   pistol: 'Digit1',
   sniper: 'Digit2',
-  rank: 'Tab',
   /** Use the carried health pack. */
   use: 'KeyQ',
   /** Pick up a health pack (held: open its cabinet). */
   interact: 'KeyE',
+  rank: 'Tab',
 } as const;
+
+export type Action = keyof typeof DEFAULT_KEYS;
+
+export const ACTION_LABELS: Record<Action, string> = {
+  forward: '前進',
+  back: '後退',
+  left: '左移',
+  right: '右移',
+  jump: '跳／攀上',
+  crouch: '蹲',
+  sprint: '衝刺（開鏡時屏息）',
+  reload: '換彈',
+  pistol: '手槍',
+  sniper: '狙擊槍',
+  use: '使用補血包',
+  interact: '拿補血包／開櫃',
+  rank: '排名（按住）',
+};
+
+const STORE = 'rustfall.keys';
+/** Esc opens the menu; the others are the browser's or the system's. */
+export const RESERVED = /^(Escape|F\d{1,2}|Meta(Left|Right)|OS(Left|Right)|ContextMenu|CapsLock)$/;
+
+function loadKeys(): Record<Action, string> {
+  const keys: Record<Action, string> = { ...DEFAULT_KEYS };
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Partial<Record<Action, unknown>>;
+    const used = new Set<string>();
+    for (const a of Object.keys(DEFAULT_KEYS) as Action[]) {
+      const k = raw[a];
+      // a saved key is taken only if it is a plain string, not reserved and not used twice
+      if (typeof k === 'string' && /^[A-Za-z0-9]+$/.test(k) && !RESERVED.test(k) && !used.has(k)) keys[a] = k;
+      used.add(keys[a]);
+    }
+    // a clash left over (a default taken by a saved key): back to the defaults
+    if (new Set(Object.values(keys)).size !== Object.keys(keys).length) return { ...DEFAULT_KEYS };
+  } catch {
+    // nothing saved, or a private window
+  }
+  return keys;
+}
+
+/** The live bindings: everything reads them through here, so a change takes effect at once. */
+export const KEYS: Record<Action, string> = loadKeys();
+
+/** Binds an action to a key; the action that had that key takes this action's old one. */
+export function bindKey(action: Action, code: string): void {
+  const other = (Object.keys(KEYS) as Action[]).find((a) => a !== action && KEYS[a] === code);
+  if (other) KEYS[other] = KEYS[action];
+  KEYS[action] = code;
+  saveKeys();
+}
+
+export function resetKeys(): void {
+  Object.assign(KEYS, DEFAULT_KEYS);
+  saveKeys();
+}
+
+function saveKeys(): void {
+  try {
+    localStorage.setItem(STORE, JSON.stringify(KEYS));
+  } catch {
+    // private window: for this visit only
+  }
+}
+
+const NAMES: Record<string, string> = { Space: '空白鍵', ShiftLeft: 'Shift', ShiftRight: '右 Shift', ControlLeft: 'Ctrl', ControlRight: '右 Ctrl', AltLeft: 'Alt', AltRight: '右 Alt', Tab: 'Tab', Enter: 'Enter', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
+
+export function keyLabel(code: string): string {
+  if (NAMES[code]) return NAMES[code];
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  if (code.startsWith('Numpad')) return `數字鍵 ${code.slice(6)}`;
+  return code;
+}
 
 export class Input {
   readonly down = new Set<string>();

@@ -2,7 +2,7 @@
 
 廢城與廢工廠的第一人稱網頁射擊：狙擊槍＋手槍，最多 4 名玩家＋10 名電腦敵人，隨時加入、隨時離開。
 
-目前進度：M4（爆炸物、補血包、輕物件物理、粒子特效、聲音）。下一步 M5 試玩調整，之後部署到 Game Hub。
+目前版本 v1.0.0（M5）：按鍵可改、遊戲內素材來源。`npm run build` 後 `npm run package` 產生 `release/rustfall-server/`，部署步驟見 `deploy/README-DEPLOY.txt`。
 
 ## 開發
 

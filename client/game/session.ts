@@ -19,7 +19,7 @@ import { Sound } from './audio';
 import { Effects } from './effects';
 import { FigureKit, type Figure } from './figures';
 import { Hud, ZONE_NAME } from './hud';
-import { Input, KEYS } from './input';
+import { Input, KEYS, keyLabel } from './input';
 import { Minimap } from './minimap';
 import { Playback } from './playback';
 import { Predictor } from './predict';
@@ -752,8 +752,9 @@ export class GameView {
     if (!k) return null;
     if (w.packs >= RULES.pack.carry) return { text: '已帶著補血包（最多 1 個）', progress: null };
     const opening = this.snaps.at(-1)?.self?.opening ?? 0;
-    if (k.cabinet) return { text: '按住 E 打開櫃子（補血包）', progress: opening > 0 ? Math.min(1, opening / RULES.pack.openCabinet) : null };
-    return { text: '按 E 拿起補血包', progress: null };
+    const key = keyLabel(KEYS.interact);
+    if (k.cabinet) return { text: `按住 ${key} 打開櫃子（補血包）`, progress: opening > 0 ? Math.min(1, opening / RULES.pack.openCabinet) : null };
+    return { text: `按 ${key} 拿起補血包`, progress: null };
   }
 
   /** Pixels below the scope centre of the 150 m and 200 m marks. */

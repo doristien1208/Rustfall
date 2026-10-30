@@ -45,7 +45,7 @@ const world = await buildWorld(scene, renderer, assets, {
 });
 world.update(new THREE.Vector3(0, 0, 0));
 const { pickable } = world;
-if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __camera: camera, __controls: controls }); // for debugging in the dev server
+if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __camera: camera, __controls: controls, __renderer: renderer }); // for debugging in the dev server
 
 // ---- Tunnel route (drawn on the ground, dashed) -----------------------------------------------
 const tunnelGroup = new THREE.Group();

@@ -1,6 +1,6 @@
 {
   "name": "rustfall",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "private": true,
   "description": "rustfall：廢城與廢工廠的第一人稱網頁射擊（狙擊＋手槍），4 名玩家＋10 名電腦",
   "type": "module",
@@ -15,7 +15,8 @@
     "start": "node dist/server/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "assets": "node scripts/assets/build.mjs"
+    "assets": "node scripts/assets/build.mjs",
+    "package": "node scripts/package.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

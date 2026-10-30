@@ -5,6 +5,7 @@
 import { RULES, type WeaponId } from '../../shared/constants';
 import type { RankRow } from '../../shared/protocol';
 import type { Settings } from '../settings';
+import { ACTION_LABELS, KEYS, RESERVED, bindKey, keyLabel, resetKeys, type Action } from './input';
 import { drawMap, mapToWorld, worldToMap } from './minimap';
 
 const ZONE_NAME = { head: '爆頭', torso: '身軀', arm: '手部', leg: '腿部' } as const;
@@ -49,7 +50,7 @@ export class Hud {
       <div class="overlay rank" data-k="rank"></div>
       <div class="overlay menu" data-k="menu"></div>
       <div class="overlay loading" data-k="loading"><div><div class="bar"><i data-k="loadbar"></i></div><small>載入地圖與模型…</small></div></div>
-      <div class="overlay click" data-k="click"><div>點畫面開始操作<small>Esc 開選單・Tab 排名</small></div></div>`;
+      <div class="overlay click" data-k="click"><div>點畫面開始操作<small data-k="clickhint"></small></div></div>`;
     for (const n of this.root.querySelectorAll<HTMLElement>('[data-k]')) this.el[n.dataset.k!] = n;
     parent.append(this.root);
 
@@ -120,6 +121,7 @@ export class Hud {
   }
 
   setClickPrompt(on: boolean): void {
+    if (on && !this.el.click!.classList.contains('on')) this.el.clickhint!.textContent = `Esc 開選單・${keyLabel(KEYS.rank)} 排名`;
     this.el.click!.classList.toggle('on', on);
   }
 
@@ -150,6 +152,7 @@ export class Hud {
       <label>空投動畫 <select data-s="dropAnim"><option value="full">完整</option><option value="simple">簡化（淡出淡入）</option></select></label>
       <label class="row"><input type="checkbox" data-s="sprintFov" ${s.sprintFov ? 'checked' : ''}> 衝刺時視野拉伸</label>
       <label class="row"><input type="checkbox" data-s="blood" ${s.blood ? 'checked' : ''}> 顯示血跡</label>
+      <details class="keymap"><summary>按鍵設定（點按鍵後按下新的鍵）</summary><div data-k="keymap"></div><button data-a="resetkeys">恢復預設按鍵</button></details>
       <label>畫質 <select data-s="quality"><option value="auto">自動</option><option value="low">低</option><option value="mid">中</option><option value="high">高</option></select></label>
       <p class="sub">畫質在下次進入遊戲時生效。</p>
       <div class="buttons"><button data-a="resume">繼續</button><button data-a="leave" class="danger">離開遊戲（分數寫入戰績）</button></div>
@@ -172,10 +175,34 @@ export class Hud {
       onChange(s);
       show();
     };
+    const keymap = m.querySelector<HTMLElement>('[data-k="keymap"]')!;
+    const drawKeys = () => {
+      keymap.innerHTML = (Object.keys(ACTION_LABELS) as Action[]).map((a) => `<label class="key"><span>${ACTION_LABELS[a]}</span><button data-bind="${a}">${esc(keyLabel(KEYS[a]))}</button></label>`).join('');
+    };
+    drawKeys();
     m.onclick = (e) => {
-      const a = (e.target as HTMLElement).dataset.a;
+      const t = e.target as HTMLElement;
+      const a = t.dataset.a;
       if (a === 'resume') onResume();
       if (a === 'leave') onLeave();
+      if (a === 'resetkeys') {
+        resetKeys();
+        drawKeys();
+      }
+      const action = t.dataset.bind as Action | undefined;
+      if (action) {
+        // the next key press becomes the binding (Esc cancels; reserved keys are skipped)
+        t.textContent = '按下新的鍵…';
+        const grab = (k: KeyboardEvent) => {
+          k.preventDefault();
+          k.stopImmediatePropagation();
+          if (k.code !== 'Escape' && RESERVED.test(k.code)) return;
+          removeEventListener('keydown', grab, true);
+          if (k.code !== 'Escape') bindKey(action, k.code);
+          drawKeys();
+        };
+        addEventListener('keydown', grab, true);
+      }
     };
   }
 
@@ -225,7 +252,7 @@ export class Hud {
     e.feed!.innerHTML = this.feed.map((f) => `<div>${f.html}</div>`).join('');
     e.ammo!.innerHTML = s.weapon ? `<b>${RULES.weapons[s.weapon].name}</b> ${s.reloading ? '<span class="rl">換彈中</span>' : `${s.ammo} / ${RULES.weapons[s.weapon].magazine}`}` : '';
     e.center!.textContent = s.center;
-    e.pack!.innerHTML = s.pack ? '<b>＋</b> 補血包 <kbd>Q</kbd>' : '';
+    e.pack!.innerHTML = s.pack ? `<b>＋</b> 補血包 <kbd>${esc(keyLabel(KEYS.use))}</kbd>` : '';
     e.prompt!.style.display = s.prompt ? 'block' : 'none';
     if (s.prompt) {
       e.prompttext!.textContent = s.prompt.text;

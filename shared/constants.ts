@@ -1,5 +1,5 @@
 /** Shown on the entry screen and in /healthz; bump it with package.json for each release. */
-export const VERSION = '0.4.0';
+export const VERSION = '1.0.0';
 
 /** The test machine runs this game on 3200 (confirmed by the user, 2026-10-28). */
 export const DEFAULT_PORT = 3200;
