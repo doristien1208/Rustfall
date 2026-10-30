@@ -45,7 +45,7 @@ export function parseC2S(raw: string): C2S | null {
         if (!Array.isArray(e) || e.length !== 8) return null;
         const [seq, mx, mz, yaw, pitch, bits, w, f] = e as unknown[];
         if (num(seq, 2 ** 31) === null || num(mx, 1) === null || num(mz, 1) === null || num(yaw, 1e4) === null || num(pitch, 2) === null) return null;
-        if (num(bits, 255) === null || num(w, 2) === null) return null;
+        if (num(bits, 1023) === null || num(w, 2) === null) return null;
         let fire: PackedInput[7] = 0;
         if (f !== 0) {
           if (!Array.isArray(f) || f.length !== 4 || f.some((x, i) => num(x, i === 3 ? 2 ** 31 : 2) === null)) return null;
@@ -85,6 +85,7 @@ export function unpackInput(e: PackedInput): PlayerInput {
     reload: !!(bits & BIT.reload),
     use: !!(bits & BIT.use),
     interact: !!(bits & BIT.interact),
+    slot: bits & BIT.slot ? (bits & BIT.slot2 ? 1 : 0) : undefined,
     weapon,
     fire: f === 0 ? undefined : { x: f[0], y: f[1], z: f[2], rt: f[3] },
   };

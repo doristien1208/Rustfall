@@ -117,7 +117,7 @@ stats.textContent += `下載 ${(performance.getEntriesByType('resource').reduce(
 const kit = await FigureKit.load(assets);
 const figs = [false, false, true, true].map((bot, i) => {
   const f = kit.make(bot);
-  const b: BodySnap = { id: i, phase: 'alive', crouch: false, scoped: false, weapon: i % 2 ? 'sniper' : 'pistol', shield: false, reloading: false, bot, x: 14 + i * 1.6, y: 0, z: 6, yaw: 0, pitch: 0, hp: 100 };
+  const b: BodySnap = { id: i, phase: 'alive', crouch: false, scoped: false, weapon: i % 2 ? 'sniper' : 'pistol', shield: false, reloading: false, bot, x: 14 + i * 1.6, y: 0, z: 6, yaw: 0, pitch: 0, hp: 100, guard: 0, vest: false };
   scene.add(f.root);
   return { f, b };
 });

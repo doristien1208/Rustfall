@@ -4,6 +4,7 @@
 
 import { RULES, type WeaponId } from '../../shared/constants';
 import type { RankRow } from '../../shared/protocol';
+import type { Carry } from '../../shared/sim/weapons';
 import type { Settings } from '../settings';
 import { ACTION_LABELS, KEYS, RESERVED, bindKey, keyLabel, resetKeys, type Action } from './input';
 import { drawMap, mapToWorld, worldToMap } from './minimap';
@@ -12,6 +13,9 @@ const ZONE_NAME = { head: '爆頭', torso: '身軀', arm: '手部', leg: '腿部
 const DROP_PX = 560;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** How a carried item shows in its slot. */
+const CARRY_LABEL: Record<Carry, string> = { pack: '<b class="red">＋</b>補血包', shield: '<b class="blue">◈</b>護盾' };
 
 export class Hud {
   readonly root: HTMLDivElement;
@@ -238,8 +242,12 @@ export class Hud {
       crossY: number;
       rankText: string;
       center: string;
-      /** Carrying a health pack. */
-      pack: boolean;
+      /** The item slots (null: empty) and the selected one; a shield's hits left; a vest on; the most health there can be. */
+      items: (Carry | null)[];
+      sel: number;
+      guard: number;
+      vest: boolean;
+      maxHp: number;
       /** A line near the centre (pick up a pack, using one) with a progress bar 0..1, or null. */
       prompt: { text: string; progress: number | null } | null;
       /** Scope drop marks, pixels below the centre. */
@@ -252,7 +260,7 @@ export class Hud {
     e.feed!.innerHTML = this.feed.map((f) => `<div>${f.html}</div>`).join('');
     e.ammo!.innerHTML = s.weapon ? `<b>${RULES.weapons[s.weapon].name}</b> ${s.reloading ? '<span class="rl">換彈中</span>' : `${s.ammo} / ${RULES.weapons[s.weapon].magazine}`}` : '';
     e.center!.textContent = s.center;
-    e.pack!.innerHTML = s.pack ? `<b>＋</b> 補血包 <kbd>${esc(keyLabel(KEYS.use))}</kbd>` : '';
+    e.pack!.innerHTML = this.gear(s);
     e.prompt!.style.display = s.prompt ? 'block' : 'none';
     if (s.prompt) {
       e.prompttext!.textContent = s.prompt.text;
@@ -275,11 +283,24 @@ export class Hud {
     e.hitmark!.classList.toggle('head', this.hitHead);
     // damage: the screen edge reddens with missing health, and flashes when hit
     this.hurt = Math.max(0, this.hurt - 0.03);
-    const missing = 1 - Math.max(0, s.hp) / RULES.hp;
+    const missing = 1 - Math.max(0, s.hp) / s.maxHp;
     e.vignette!.style.opacity = String(Math.min(0.95, missing * 0.8 + this.hurt * 0.5));
     e.vignette!.style.filter = `saturate(${1 - missing * 0.5})`;
     this.hurtDirs = this.hurtDirs.filter((d) => d.until > now);
     e.dirs!.innerHTML = this.hurtDirs.map((d) => `<i style="transform: rotate(${(-d.a * 180) / Math.PI}deg); opacity:${Math.min(1, (d.until - now) / 500)}"></i>`).join('');
+  }
+
+  /** The items corner: the shield's hits and the vest, then the slots (the selected one lit) and the key. */
+  private gear(s: { weapon: WeaponId | null; items: (Carry | null)[]; sel: number; guard: number; vest: boolean }): string {
+    if (!s.weapon) return '';
+    const lines: string[] = [];
+    if (s.guard > 0) lines.push(`<div class="line"><b class="blue">◈</b>護盾 <span class="pips">${Array.from({ length: RULES.shield.hits }, (_, i) => `<i class="${i < s.guard ? '' : 'off'}"></i>`).join('')}</span></div>`);
+    if (s.vest) lines.push('<div class="line"><b class="green">▣</b>防彈背心</div>');
+    if (s.items.some((c) => c)) {
+      const slots = s.items.map((c, i) => `<span class="slot ${i === s.sel && c ? 'sel' : ''}">${c ? CARRY_LABEL[c] : '—'}</span>`).join('');
+      lines.push(`<div class="line">${slots} <kbd>${esc(keyLabel(KEYS.use))}</kbd></div>`);
+    }
+    return lines.join('');
   }
 
   /** Marks where the player will land on the drop map (after picking). */

@@ -5,8 +5,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { RULES, TICK_HZ } from '../shared/constants';
-import { EXPLOSIVES, PACK_SPOTS } from '../shared/map/items';
+import { DROP_POINTS, EXPLOSIVES, GEAR_SPOTS, PACK_SPOTS } from '../shared/map/items';
 import { INTERIORS } from '../shared/map/layout';
+import { fits, floorAt } from '../shared/sim/collide';
+import { newMoveState } from '../shared/sim/move';
 import { Game, type GameEvent, type Player, type PlayerInput } from '../shared/sim/game';
 import { freeAt } from '../shared/sim/nav';
 
@@ -108,23 +110,32 @@ describe('explosives', () => {
   });
 });
 
+/** Lands a player anywhere in the open, then puts them at (x, y, z) (cabinets and gear are indoors, drops are not). */
+function place(g: Game, p: Player, x: number, y: number, z: number): void {
+  land(g, p, x, z);
+  p.move = newMoveState(x, y, z);
+}
+
+/** Holds the interact key for `s` seconds. */
+const hold = (g: Game, p: Player, s: number) => run(g, s, () => g.queueInput(p, input(p, { interact: true })));
+
 describe('health packs', () => {
   it('eight on the map, on open ground or in cabinets', () => {
     expect(PACK_SPOTS).toHaveLength(8);
     for (const s of PACK_SPOTS) if (!s.cabinet) expect(freeAt(s.x, s.z)).toBe(true);
   });
 
-  it('picked up with the interact key, one at a time, used for 15 HP in 1 s without firing', () => {
+  it('picked up with the interact key, used for 15 HP in 1 s without firing', () => {
     events.length = 0;
     const g = new Game();
     const a = g.addPlayer('甲');
-    const ground = g.packs.find((k) => !k.cabinet)!;
+    const ground = g.items.find((k) => k.kind === 'pack' && !k.cabinet)!;
     land(g, a, ground.x + 0.8, ground.z);
     a.hp = 50;
     g.queueInput(a, input(a, { interact: true }));
     run(g, 0.1);
-    expect(a.weapons.packs).toBe(1);
-    expect(g.packs.find((k) => k.id === ground.id)).toBeUndefined();
+    expect(a.weapons.items).toEqual(['pack']);
+    expect(g.items.find((k) => k.id === ground.id)).toBeUndefined();
     // use: fire is refused while it lasts, health comes after a second
     g.queueInput(a, input(a, { use: true }));
     run(g, 0.2);
@@ -134,32 +145,168 @@ describe('health packs', () => {
     expect(events.some((e) => e.e === 'shot' && e.id === a.id)).toBe(false);
     run(g, 1);
     expect(a.hp).toBe(50 + RULES.pack.heal);
-    expect(a.weapons.packs).toBe(0);
+    expect(a.weapons.items).toEqual([]);
   });
 
-  it('a cabinet takes 0.6 s of holding the key, and the carried pack drops where its owner dies', () => {
+  it('a cabinet takes 0.6 s of holding the key, and what its owner carried drops where they die', () => {
     events.length = 0;
     const g = new Game();
     const a = g.addPlayer('甲');
-    const cab = g.packs.find((k) => k.cabinet)!;
-    land(g, a, cab.x, cab.z + 1.2);
-    let held = 0;
-    run(g, 0.4, () => {
-      held++;
-      g.queueInput(a, input(a, { interact: true }));
-    });
-    expect(a.weapons.packs).toBe(0);
-    run(g, 0.4, () => g.queueInput(a, input(a, { interact: true })));
-    expect(a.weapons.packs).toBe(1);
-    expect(held).toBeGreaterThan(0);
+    const cab = g.items.find((k) => k.cabinet && k.y < 1 && k.x > 90)!; // in the hall
+    place(g, a, cab.x, 0, cab.z + 1.2);
+    hold(g, a, 0.4);
+    expect(a.weapons.items).toEqual([]);
+    hold(g, a, 0.4);
+    expect(a.weapons.items).toEqual(['pack']);
     // dies: the pack lies where it fell
     a.hp = 1;
     const b = g.addPlayer('乙');
-    land(g, b, cab.x, cab.z + 6);
+    place(g, b, cab.x - 6, 0, cab.z + 1.2); // west of it, clear of the stairs
     shootAtPoint(g, b, { x: a.move.x, y: a.move.y + 1.2, z: a.move.z });
     run(g, 0.2);
     expect(a.phase).toBe('dead');
-    const dropped = g.packs.find((k) => !k.cabinet && Math.hypot(k.x - a.move.x, k.z - a.move.z) < 0.01);
-    expect(dropped).toBeDefined();
+    expect(a.weapons.items).toEqual([]);
+    expect(g.items.some((k) => k.kind === 'pack' && !k.cabinet && Math.hypot(k.x - a.move.x, k.z - a.move.z) < 0.01)).toBe(true);
+  });
+});
+
+describe('items: two slots, shields, vests', () => {
+  it('two slots: a third item is left lying; the slot input picks which one Q uses', () => {
+    const g = new Game();
+    const a = g.addPlayer('甲');
+    const ground = g.items.find((k) => k.kind === 'pack' && !k.cabinet)!;
+    land(g, a, ground.x + 0.8, ground.z);
+    a.weapons.items = ['pack', 'shield'];
+    g.queueInput(a, input(a, { interact: true }));
+    run(g, 0.1);
+    expect(a.weapons.items).toEqual(['pack', 'shield']);
+    expect(g.items.some((k) => k.id === ground.id)).toBe(true);
+    // the second slot, then Q: the shield goes on (full health: the pack would have been refused)
+    g.queueInput(a, input(a, { slot: 1 }));
+    g.queueInput(a, input(a, { use: true }));
+    run(g, 0.1);
+    expect(a.guard).toBe(RULES.shield.hits);
+    expect(a.weapons.items).toEqual(['pack']);
+    expect(a.weapons.sel).toBe(0);
+    // a pack on full health is not wasted
+    g.queueInput(a, input(a, { use: true }));
+    run(g, 0.1);
+    expect(a.weapons.items).toEqual(['pack']);
+  });
+
+  it('a shield stops the next five bullets; the sixth hurts; fire is not stopped', () => {
+    events.length = 0;
+    const g = new Game();
+    const a = g.addPlayer('甲');
+    const b = g.addPlayer('乙');
+    land(g, a, -64, -19);
+    land(g, b, -72, -19);
+    a.guard = RULES.shield.hits;
+    for (let k = 0; k < RULES.shield.hits; k++) {
+      shootAtPoint(g, b, { x: a.move.x, y: a.move.y + 1.2, z: a.move.z });
+      run(g, 0.3);
+    }
+    expect(events.filter((e) => e.e === 'guard' && e.id === a.id)).toHaveLength(RULES.shield.hits);
+    expect(a.guard).toBe(0);
+    expect(a.hp).toBe(RULES.hp);
+    shootAtPoint(g, b, { x: a.move.x, y: a.move.y + 1.2, z: a.move.z });
+    run(g, 0.3);
+    expect(a.hp).toBeLessThan(RULES.hp);
+    // a fresh shield does not keep out the fire at its feet
+    a.hp = RULES.hp;
+    a.guard = RULES.shield.hits;
+    g.burns.push({ x: a.move.x, z: a.move.z, r: 2, until: g.tick + 2 * TICK_HZ, by: b.id });
+    run(g, 1.1);
+    expect(a.hp).toBeLessThan(RULES.hp);
+    expect(a.guard).toBe(RULES.shield.hits);
+  });
+
+  it('a vest adds 50 to the most health, falls where its wearer dies, and its spot fills again', () => {
+    const g = new Game();
+    const a = g.addPlayer('甲');
+    const spot = GEAR_SPOTS.findIndex((s) => s.kind === 'vest');
+    const s = GEAR_SPOTS[spot]!;
+    place(g, a, s.x, s.y, s.z + 0.8);
+    a.hp = 90;
+    g.queueInput(a, input(a, { interact: true }));
+    run(g, 0.1);
+    expect(a.vest).toBe(true);
+    expect(a.hp).toBe(90 + RULES.vest.hp);
+    // a pack heals up to the new most
+    a.hp = RULES.hp + RULES.vest.hp - 5;
+    a.weapons.items = ['pack'];
+    g.queueInput(a, input(a, { use: true }));
+    run(g, 1.2);
+    expect(a.hp).toBe(RULES.hp + RULES.vest.hp);
+    // dies (in a fire out on the avenue): the vest lies there; the spot is empty until 90 s have passed
+    a.move = newMoveState(-64, 0, -23.5);
+    a.hp = 1;
+    g.burns.push({ x: a.move.x, z: a.move.z, r: 2, until: g.tick + 2 * TICK_HZ, by: a.id });
+    run(g, 1);
+    expect(a.phase).toBe('dead');
+    expect(a.vest).toBe(false);
+    expect(g.items.some((k) => k.kind === 'vest' && Math.hypot(k.x - a.move.x, k.z - a.move.z) < 0.01)).toBe(true);
+    const atSpot = () => g.items.some((k) => k.kind === 'vest' && k.x === s.x && k.z === s.z);
+    expect(atSpot()).toBe(false);
+    run(g, RULES.gearRespawn - 2);
+    expect(atSpot()).toBe(false);
+    run(g, 3);
+    expect(atSpot()).toBe(true);
+  });
+
+  it('with fewer than half the packs left, one supply crate falls on a drop point, opens once landed and spills its contents', () => {
+    events.length = 0;
+    const g = new Game();
+    const a = g.addPlayer('甲');
+    // five packs taken: three left
+    let gone = 0;
+    g.items = g.items.filter((k) => k.kind !== 'pack' || ++gone > 5);
+    expect(g.items.filter((k) => k.kind === 'pack')).toHaveLength(3);
+    run(g, 1.1);
+    const crates = () => g.items.filter((k) => k.kind === 'crate');
+    expect(crates()).toHaveLength(1);
+    const c = crates()[0]!;
+    expect(DROP_POINTS.some((p) => p.x === c.x && p.z === c.z)).toBe(true);
+    expect(c.land! - g.tick).toBeGreaterThan((RULES.supply.fall - 1.2) * TICK_HZ);
+    // still falling: holding the key does nothing
+    place(g, a, c.x + 1, 0, c.z);
+    hold(g, a, RULES.supply.open + 0.2);
+    expect(crates()).toHaveLength(1);
+    // landed: a second of holding opens it (and letting go then leaves what spilled lying)
+    run(g, RULES.supply.fall);
+    run(g, RULES.supply.open + 0.5, () => {
+      if (crates().length) g.queueInput(a, input(a, { interact: true }));
+    });
+    expect(crates()).toHaveLength(0);
+    const spilled = g.items.filter((k) => Math.hypot(k.x - c.x, k.z - c.z) < 1);
+    const packs = spilled.filter((k) => k.kind === 'pack').length;
+    expect(packs).toBeGreaterThanOrEqual(RULES.supply.packs[0]);
+    expect(packs).toBeLessThanOrEqual(RULES.supply.packs[1]);
+    expect(spilled.filter((k) => k.kind === 'shield' || k.kind === 'vest')).toHaveLength(1);
+    // only ever one crate at a time: none came while it waited
+    expect(events.filter((e) => e.e === 'item' && e.kind === 'crate' && !e.taken)).toHaveLength(1);
+  });
+
+  it('drop points and gear spots are where they should be: crates under open sky, gear on a floor', () => {
+    for (const p of DROP_POINTS) {
+      expect(fits(p.x, p.z, 0, RULES.supply.height), `${p.x}, ${p.z}`).toBe(true);
+      expect(freeAt(p.x, p.z), `${p.x}, ${p.z}`).toBe(true);
+    }
+    for (const s of GEAR_SPOTS) {
+      expect(floorAt(s.x, s.z, s.y + 0.1), `${s.kind} ${s.x}, ${s.z}`).toBeCloseTo(s.y, 3);
+      expect(fits(s.x, s.z, s.y, RULES.move.standHeight), `${s.kind} ${s.x}, ${s.z}`).toBe(true);
+    }
+  });
+});
+
+describe('air drops', () => {
+  it('land only under open sky: never inside a building or under the hall roof', () => {
+    const g = new Game();
+    for (const [x, z] of [[74, 40], [-52, -48], [66, -40], [34, -64]] as const) {
+      const s = g.landingSpot(x, z);
+      expect(fits(s.x, s.z, 0, RULES.drop.height), `${x}, ${z}`).toBe(true);
+    }
+    // open ground stays as chosen
+    expect(g.landingSpot(-64, -23.5)).toEqual({ x: -64, z: -23.5 });
   });
 });

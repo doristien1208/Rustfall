@@ -13,9 +13,9 @@ export const DEFAULT_KEYS = {
   reload: 'KeyR',
   pistol: 'Digit1',
   sniper: 'Digit2',
-  /** Use the carried health pack. */
+  /** Tapped: use the selected item; held with the mouse wheel turned: pick the slot. */
   use: 'KeyQ',
-  /** Pick up a health pack (held: open its cabinet). */
+  /** Pick up an item (held: open its cabinet or the supply crate). */
   interact: 'KeyE',
   rank: 'Tab',
 } as const;
@@ -33,8 +33,8 @@ export const ACTION_LABELS: Record<Action, string> = {
   reload: '換彈',
   pistol: '手槍',
   sniper: '狙擊槍',
-  use: '使用補血包',
-  interact: '拿補血包／開櫃',
+  use: '使用道具（按住＋滾輪：換道具）',
+  interact: '拿道具／開櫃／開補給箱',
   rank: '排名（按住）',
 };
 
@@ -97,8 +97,9 @@ export function keyLabel(code: string): string {
 
 export class Input {
   readonly down = new Set<string>();
-  /** Keys pressed since the last `takePressed` (edge-triggered actions). */
+  /** Keys pressed since the last `takePressed`, and released since the last `takeReleased` (edge-triggered actions). */
   private pressed = new Set<string>();
+  private released = new Set<string>();
   mouseLeft = false;
   mouseRight = false;
   private clicks = 0;
@@ -169,6 +170,10 @@ export class Input {
     return this.pressed.delete(code);
   }
 
+  takeReleased(code: string): boolean {
+    return this.released.delete(code);
+  }
+
   takeClicks(): number {
     const c = this.clicks;
     this.clicks = 0;
@@ -194,6 +199,7 @@ export class Input {
   };
 
   private keyUp = (e: KeyboardEvent) => {
+    if (this.down.has(e.code)) this.released.add(e.code);
     this.down.delete(e.code);
     if (e.code === 'MetaLeft' || e.code === 'MetaRight') this.down.clear(); // Cmd+key swallows key-ups on Mac
   };

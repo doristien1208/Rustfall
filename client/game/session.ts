@@ -9,7 +9,7 @@ import type { BodySnap, Snapshot } from '../../shared/net/snapshot';
 import { EXPLOSIVES, LIGHT_PROPS } from '../../shared/map/items';
 import { BIT, WEAPON_CODE, type PackedInput, type RankRow, type S2C } from '../../shared/protocol';
 import { rayWorld } from '../../shared/sim/collide';
-import { isSprinting, type GameEvent, type KillCause, type PackState, type PlayerInput } from '../../shared/sim/game';
+import { isSprinting, maxHp, type GameEvent, type ItemKind, type ItemState, type KillCause, type PlayerInput } from '../../shared/sim/game';
 import { eyeOf, lookDir } from '../../shared/sim/move';
 import { spreadDir, spreadOf } from '../../shared/sim/weapons';
 import type { Net } from '../net';
@@ -42,23 +42,53 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const CAUSE_NAME: Record<KillCause, string> = { pistol: RULES.weapons.pistol.name, sniper: RULES.weapons.sniper.name, blast: '爆炸', fire: '燃燒' };
 
-/** A first-aid kit on the ground: a red case with a white cross. */
-function packMesh(): THREE.Object3D {
+/** What an item on the ground is called in the prompts. */
+const ITEM_NAME: Record<ItemKind, string> = { pack: '補血包', shield: '護盾', vest: '防彈背心', crate: '補給箱' };
+
+/**
+ * An item on the ground: a first-aid kit (a red case with a white cross), a shield (a glowing blue
+ * hexagon on a stand), a vest (an olive plate carrier), or a supply crate (a strapped wooden box under
+ * a parachute, named `chute`, while it falls).
+ */
+function itemMesh(kind: ItemKind): THREE.Group {
   const g = new THREE.Group();
-  const red = new THREE.MeshStandardMaterial({ color: '#b8261d', roughness: 0.55, emissive: '#3a0704' });
-  const white = new THREE.MeshStandardMaterial({ color: '#f2efe8', roughness: 0.6 });
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.24), red);
-  box.position.y = 0.07;
-  box.castShadow = true;
-  g.add(box);
-  for (const [w, d] of [[0.16, 0.05], [0.05, 0.16]] as const) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.01, d), white);
-    bar.position.y = 0.145;
-    g.add(bar);
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    g.add(m);
+    return m;
+  };
+  if (kind === 'pack') {
+    add(new THREE.BoxGeometry(0.34, 0.14, 0.24), new THREE.MeshStandardMaterial({ color: '#b8261d', roughness: 0.55, emissive: '#3a0704' }), 0, 0.07, 0);
+    const white = new THREE.MeshStandardMaterial({ color: '#f2efe8', roughness: 0.6 });
+    for (const [w, d] of [[0.16, 0.05], [0.05, 0.16]] as const) add(new THREE.BoxGeometry(w, 0.01, d), white, 0, 0.145, 0);
+    g.rotation.y = 0.4;
+  } else if (kind === 'shield') {
+    const hex = add(new THREE.CylinderGeometry(0.28, 0.28, 0.05, 6), new THREE.MeshStandardMaterial({ color: '#4aa3ff', emissive: '#1f6fd6', emissiveIntensity: 0.9, roughness: 0.3, transparent: true, opacity: 0.85 }), 0, 0.45, 0);
+    hex.rotation.x = Math.PI / 2;
+    add(new THREE.CylinderGeometry(0.12, 0.16, 0.2, 6), new THREE.MeshStandardMaterial({ color: '#3b4148', roughness: 0.6 }), 0, 0.1, 0);
+  } else if (kind === 'vest') {
+    const olive = new THREE.MeshStandardMaterial({ color: '#56603f', roughness: 0.85, emissive: '#151a0c' });
+    add(new THREE.BoxGeometry(0.5, 0.08, 0.6), olive, 0, 0.04, 0);
+    for (const x of [-0.16, 0.16]) add(new THREE.BoxGeometry(0.1, 0.05, 0.22), olive, x, 0.1, -0.24);
+    add(new THREE.BoxGeometry(0.36, 0.05, 0.16), new THREE.MeshStandardMaterial({ color: '#3d4430', roughness: 0.9 }), 0, 0.1, 0.12);
+  } else {
+    add(new THREE.BoxGeometry(1, 0.75, 1), new THREE.MeshStandardMaterial({ color: '#8a6a45', roughness: 0.8 }), 0, 0.375, 0);
+    const strap = new THREE.MeshStandardMaterial({ color: '#2f6fa8', roughness: 0.6, emissive: '#0d2a45' });
+    add(new THREE.BoxGeometry(1.02, 0.77, 0.12), strap, 0, 0.375, 0);
+    add(new THREE.BoxGeometry(0.12, 0.77, 1.02), strap, 0, 0.375, 0);
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(2.4, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2.6), new THREE.MeshStandardMaterial({ color: '#d9d2c2', side: THREE.DoubleSide, roughness: 0.9 }));
+    canopy.name = 'chute';
+    canopy.position.y = 5;
+    g.add(canopy);
   }
-  g.rotation.y = 0.4;
   return g;
 }
+
+/** The shell round a body whose shield is on (others see it; the player sees the pips). */
+const GUARD_GEO = new THREE.SphereGeometry(0.75, 20, 12).scale(1, 1.35, 1);
+const GUARD_MAT = new THREE.MeshBasicMaterial({ color: '#5fb0ff', transparent: true, opacity: 0.16, depthWrite: false });
 const lerpAngle = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
 export class GameView {
@@ -86,9 +116,14 @@ export class GameView {
   private wantWeapon: WeaponId | null = null;
   private reloadPressed = false;
   private usePressed = false;
-  /** The map's changeable things: explosives gone, health packs lying about (and their meshes). */
+  /** Slot to select with the next input; and whether the wheel turned while the use key was held. */
+  private wantSlot: number | null = null;
+  private useTurned = false;
+  /** The map's changeable things: explosives gone, items lying about (and their meshes; none in a cabinet). */
   private readonly gone = new Set<number>();
-  private readonly packs = new Map<number, { pack: PackState; mesh: THREE.Object3D | null }>();
+  private readonly items = new Map<number, { item: ItemState; mesh: THREE.Group | null; landed: boolean }>();
+  /** Shells round the bodies with a shield on. */
+  private readonly guards = new Map<number, THREE.Mesh>();
   /** Light props as the server last sent them, and as drawn (eased towards that). */
   private readonly props = new Map<number, { target: THREE.Vector3; turn: THREE.Quaternion; pos: THREE.Vector3; q: THREE.Quaternion }>();
   private killedBy: { name: string | null; how: string } | null = null;
@@ -204,8 +239,8 @@ export class GameView {
     if (m.t === 'ev') for (const e of m.ev) this.onEvent(e);
     if (m.t === 'items') {
       for (const i of m.gone) this.blownUp(i);
-      for (const k of [...this.packs.values()]) this.removePack(k.pack.id);
-      for (const k of m.packs) this.addPack(k);
+      for (const k of [...this.items.values()]) this.removeItem(k.item.id);
+      for (const k of m.items) this.addItem(k);
       for (const f of m.burns) this.fx.fire({ x: f.x, y: 0, z: f.z }, f.r, f.left);
     }
   }
@@ -217,36 +252,95 @@ export class GameView {
     if (ex?.placement !== undefined) this.world?.charProp(ex.placement);
   }
 
-  private addPack(k: PackState): void {
-    let mesh: THREE.Object3D | null = null;
+  private addItem(k: ItemState): void {
+    let mesh: THREE.Group | null = null;
     if (!k.cabinet) {
-      mesh = packMesh();
+      mesh = itemMesh(k.kind);
       mesh.position.set(k.x, k.y, k.z);
       this.scene.add(mesh);
     }
-    this.packs.set(k.id, { pack: k, mesh });
+    const tick = this.snaps.at(-1)?.tick ?? 0;
+    this.items.set(k.id, { item: k, mesh, landed: (k.land ?? 0) <= tick });
   }
 
-  private removePack(id: number): void {
-    const k = this.packs.get(id);
+  private removeItem(id: number): void {
+    const k = this.items.get(id);
     k?.mesh?.removeFromParent();
-    this.packs.delete(id);
+    this.items.delete(id);
   }
 
-  /** The health pack within reach (the same rule as the server's), if any. */
-  private packNear(): PackState | null {
+  /** Can the player take this item now (the server's rule)? */
+  private canTake(k: ItemState, tick: number): boolean {
+    if (k.kind === 'crate') return (k.land ?? 0) <= tick;
+    if (k.kind === 'vest') return !this.myBody()?.vest;
+    return (this.predict.weapons?.items.length ?? 0) < RULES.slots;
+  }
+
+  /** The item within reach: the nearest one the player can take (as the server picks), else the nearest. */
+  private itemNear(): ItemState | null {
     const m = this.predict.move;
     if (!m) return null;
-    let best: PackState | null = null;
-    let bd: number = RULES.pack.reach;
-    for (const { pack: k } of this.packs.values()) {
+    const tick = this.snaps.at(-1)?.tick ?? 0;
+    let take: { k: ItemState; d: number } | null = null;
+    let any: { k: ItemState; d: number } | null = null;
+    for (const { item: k } of this.items.values()) {
       const d = Math.hypot(k.x - m.x, k.z - m.z);
-      if (d <= bd && Math.abs(k.y - m.y) < 2) {
-        bd = d;
-        best = k;
+      if (d > RULES.pack.reach || Math.abs(k.y - m.y) >= 2) continue;
+      if (!any || d < any.d) any = { k, d };
+      if (this.canTake(k, tick) && (!take || d < take.d)) take = { k, d };
+    }
+    return (take ?? any)?.k ?? null;
+  }
+
+  /** The supply crate on its way or not opened yet, if any. */
+  private crate(): ItemState | null {
+    for (const { item } of this.items.values()) if (item.kind === 'crate') return item;
+    return null;
+  }
+
+  /**
+   * Per frame: a falling crate comes down under its parachute (by the server's clock, drawn a little in
+   * the past like the bodies) and thuds on landing; shields and vests turn slowly so they catch the eye.
+   */
+  private animateItems(renderTick: number, dt: number): void {
+    const S = RULES.supply;
+    for (const k of this.items.values()) {
+      const { item, mesh } = k;
+      if (!mesh) continue;
+      if (item.kind === 'crate') {
+        const left = Math.max(0, ((item.land ?? 0) - renderTick) / TICK_HZ);
+        mesh.position.y = item.y + (left / S.fall) * S.height;
+        const chute = mesh.getObjectByName('chute');
+        if (chute) chute.visible = left > 0;
+        if (!k.landed && left <= 0) {
+          k.landed = true;
+          this.fx.landing({ x: item.x, y: item.y, z: item.z });
+          this.sound?.play('impact_body', { at: { x: item.x, y: item.y + 0.4, z: item.z }, volume: 1, rate: 0.5, ref: 8 });
+        }
+      } else if (item.kind === 'shield' || item.kind === 'vest') mesh.rotation.y += dt * 0.8;
+    }
+  }
+
+  /** Per frame: a pale shell round every other body with a shield on. */
+  private drawGuards(bodies: BodySnap[]): void {
+    for (const b of bodies) {
+      let g = this.guards.get(b.id);
+      const on = b.id !== this.me && b.phase === 'alive' && b.guard > 0;
+      if (on && !g) {
+        g = new THREE.Mesh(GUARD_GEO, GUARD_MAT);
+        this.guards.set(b.id, g);
+        this.scene.add(g);
+      }
+      if (!g) continue;
+      g.visible = on;
+      if (on) g.position.set(b.x, b.y + (b.crouch ? 0.65 : 0.95), b.z);
+    }
+    for (const [id, g] of this.guards) {
+      if (!bodies.some((b) => b.id === id)) {
+        g.removeFromParent();
+        this.guards.delete(id);
       }
     }
-    return best;
   }
 
   private nameOf(id: number): string {
@@ -292,10 +386,22 @@ export class GameView {
         if (b) this.sound?.play('impact_body', e.id === this.me ? { volume: 0.7, rate: 0.7 } : { at: { x: b.x, y: 0.3, z: b.z }, volume: 0.8, rate: 0.7, ref: 5 });
         break;
       }
-      case 'pack':
-        if (e.taken) this.removePack(e.id);
-        else this.addPack({ id: e.id, x: e.x, y: e.y, z: e.z, cabinet: e.cabinet });
+      case 'item':
+        if (e.taken) this.removeItem(e.id);
+        else {
+          this.addItem({ id: e.id, kind: e.kind, x: e.x, y: e.y, z: e.z, cabinet: e.cabinet, land: e.land });
+          if (e.kind === 'crate') this.hud.kill(`<b class="me">補給箱</b> 空投中：小地圖上的藍色方塊，約 ${RULES.supply.fall} 秒後落地`, now);
+        }
         break;
+      case 'guard': {
+        const b = this.snaps.at(-1)?.bodies.find((x) => x.id === e.id);
+        const at = b ? { x: b.x, y: b.y + 1.2, z: b.z } : null;
+        const where = e.id === this.me || !at ? {} : { at, ref: 4 };
+        // switched on: a rising hum; a bullet stopped: a hard ring
+        if (e.left === RULES.shield.hits) this.sound?.play('whoosh', { ...where, volume: 0.6, rate: 1.8 });
+        else this.sound?.play('impact_metal', { ...where, volume: 0.8, rate: 1.4 });
+        break;
+      }
       case 'hit':
         if (e.by === this.me) {
           this.hud.hit(e.zone === 'head', now);
@@ -430,12 +536,14 @@ export class GameView {
       scope,
       breath: scope && i.is(KEYS.sprint),
       reload: this.reloadPressed,
-      use: this.usePressed && !!w && w.packs > 0 && w.heal <= 0 && (this.myBody()?.hp ?? RULES.hp) < RULES.hp,
+      use: this.usePressed && this.canUse(),
       interact: on && i.is(KEYS.interact),
       weapon: this.wantWeapon ?? undefined,
+      slot: this.wantSlot ?? undefined,
     };
     this.reloadPressed = false;
     this.usePressed = false;
+    this.wantSlot = null;
     const clicks = i.takeClicks();
     // an empty gun clicks
     if (clicks > 0 && w && on && w.ammo[w.cur] === 0 && w.reload <= 0) this.sound?.play('click', { volume: 0.6 });
@@ -478,6 +586,15 @@ export class GameView {
     return { yaw: 0, pitch: 0, view: false };
   }
 
+  /** The selected item would not be wasted now: a pack below full health, a shield with none on (the server's rule). */
+  private canUse(): boolean {
+    const w = this.predict.weapons;
+    const me = this.myBody();
+    const it = w?.items[w.sel];
+    if (!w || !me || !it || w.heal > 0) return false;
+    return it === 'pack' ? me.hp < maxHp(me) : me.guard === 0;
+  }
+
   private pack(inp: PlayerInput): PackedInput {
     const bits =
       (inp.jump ? BIT.jump : 0) |
@@ -487,7 +604,8 @@ export class GameView {
       (inp.breath ? BIT.breath : 0) |
       (inp.reload ? BIT.reload : 0) |
       (inp.use ? BIT.use : 0) |
-      (inp.interact ? BIT.interact : 0);
+      (inp.interact ? BIT.interact : 0) |
+      (inp.slot !== undefined ? BIT.slot | (inp.slot ? BIT.slot2 : 0) : 0);
     return [inp.seq, inp.mx, inp.mz, inp.yaw, inp.pitch, bits, inp.weapon ? WEAPON_CODE[inp.weapon] : 0, inp.fire ? [inp.fire.x, inp.fire.y, inp.fire.z, inp.fire.rt] : 0];
   }
 
@@ -518,10 +636,17 @@ export class GameView {
     // edge actions
     if (i.takePressed(KEYS.pistol)) this.wantWeapon = 'pistol';
     if (i.takePressed(KEYS.sniper)) this.wantWeapon = 'sniper';
+    // the wheel: the other gun; with the use key held, the next item slot instead (and letting go then
+    // uses nothing); a tap of the use key uses the selected item (the user's request, 2026-10-30)
     const wheel = i.takeWheel();
-    if (wheel) this.wantWeapon = (this.wantWeapon ?? this.predict.weapons?.cur ?? 'pistol') === 'pistol' ? 'sniper' : 'pistol';
+    if (i.takePressed(KEYS.use)) this.useTurned = false;
+    if (wheel && i.is(KEYS.use)) {
+      const w = this.predict.weapons;
+      if (w && w.items.length > 1) this.wantSlot = (w.sel + (wheel > 0 ? 1 : w.items.length - 1)) % w.items.length;
+      this.useTurned = true;
+    } else if (wheel) this.wantWeapon = (this.wantWeapon ?? this.predict.weapons?.cur ?? 'pistol') === 'pistol' ? 'sniper' : 'pistol';
+    if (i.takeReleased(KEYS.use) && !this.useTurned) this.usePressed = true;
     if (i.takePressed(KEYS.reload)) this.reloadPressed = true;
-    if (i.takePressed(KEYS.use)) this.usePressed = true;
     if (i.free && i.takePressed('Escape')) this.openMenu(!this.menuOpen); // test mode has no pointer lock to lose
 
     // fixed steps: predict and send
@@ -561,6 +686,8 @@ export class GameView {
         this.figures.delete(id);
       }
     }
+    this.drawGuards(bodies);
+    this.animateItems(renderTick, dt);
 
     // own camera
     const mine = bodies.find((b) => b.id === this.me);
@@ -639,7 +766,11 @@ export class GameView {
       crossY: sw.view ? 0 : (-Math.tan(sw.pitch) / (tanH / this.camera.aspect)) * (this.container.clientHeight / 2),
       rankText: rankRow ? `第 ${myRank + 1} 名・${rankRow.score} 分` : '',
       center,
-      pack: !!w && w.packs > 0,
+      items: Array.from({ length: RULES.slots }, (_, k) => w?.items[k] ?? null),
+      sel: w?.sel ?? 0,
+      guard: mine?.guard ?? 0,
+      vest: !!mine?.vest,
+      maxHp: mine ? maxHp(mine) : RULES.hp,
       prompt: this.prompt(),
       marks: this.scopeMarks(),
     });
@@ -647,7 +778,7 @@ export class GameView {
     this.hud.setClickPrompt(!i.active && !this.menuOpen && !this.hud.dropMapOpen && mine?.phase !== 'dead');
     if (this.frameNo % 4 === 0) {
       const pos = p.move ?? (mine && mine.phase !== 'waiting' ? mine : null);
-      this.minimap.draw(pos ? { x: pos.x, z: pos.z, yaw: this.yaw } : null);
+      this.minimap.draw(pos ? { x: pos.x, z: pos.z, yaw: this.yaw } : null, this.crate());
     }
 
     if (!this.world) return;
@@ -747,18 +878,24 @@ export class GameView {
     this.wasReloading = reloading;
   }
 
-  /** What the line near the centre says: using a pack, opening a cabinet, or how to pick one up. */
+  /** What the line near the centre says: using a pack, opening a cabinet or crate, or how to take what is near. */
   private prompt(): { text: string; progress: number | null } | null {
     const w = this.predict.weapons;
     if (!this.predict.active || !w) return null;
     if (w.heal > 0) return { text: '使用補血包…', progress: 1 - w.heal / RULES.pack.use };
-    const k = this.packNear();
+    const k = this.itemNear();
     if (!k) return null;
-    if (w.packs >= RULES.pack.carry) return { text: '已帶著補血包（最多 1 個）', progress: null };
     const opening = this.snaps.at(-1)?.self?.opening ?? 0;
     const key = keyLabel(KEYS.interact);
+    const tick = this.snaps.at(-1)?.tick ?? 0;
+    if (k.kind === 'crate') {
+      if (!this.canTake(k, tick)) return { text: '補給箱還在降落', progress: null };
+      return { text: `按住 ${key} 打開補給箱`, progress: opening > 0 ? Math.min(1, opening / RULES.supply.open) : null };
+    }
+    if (k.kind === 'vest') return this.canTake(k, tick) ? { text: `按 ${key} 穿上防彈背心（血量上限 +${RULES.vest.hp}）`, progress: null } : { text: '已穿著防彈背心', progress: null };
+    if (!this.canTake(k, tick)) return { text: `道具欄已滿（最多 ${RULES.slots} 個）`, progress: null };
     if (k.cabinet) return { text: `按住 ${key} 打開櫃子（補血包）`, progress: opening > 0 ? Math.min(1, opening / RULES.pack.openCabinet) : null };
-    return { text: `按 ${key} 拿起補血包`, progress: null };
+    return { text: `按 ${key} 拿起${ITEM_NAME[k.kind]}`, progress: null };
   }
 
   /** Pixels below the scope centre of the 150 m and 200 m marks. */

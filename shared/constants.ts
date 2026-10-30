@@ -118,8 +118,26 @@ export const RULES = {
   burn: { seconds: 8, perSecond: 10 },
   /** Light props within this distance of a blast are thrown. */
   blastPush: 8,
-  /** Health packs (企劃 七): carry one, use it in 1 s (slowed, no firing) for 15 HP. */
-  pack: { carry: 1, use: 1, heal: 15, reach: 1.8, openCabinet: 0.6 },
+  /**
+   * Carried items (企劃 七): this many slots of health packs and shields. Q uses the selected one;
+   * Q held with the mouse wheel turned picks the slot (the user's request, 2026-10-30).
+   */
+  slots: 2,
+  /** Health packs: used in 1 s (slowed, no firing) for 15 HP; picked up within `reach` m. */
+  pack: { use: 1, heal: 15, reach: 1.8, openCabinet: 0.6 },
+  /** A shield, switched on from a slot: it stops the next `hits` bullets (not blasts or fire). */
+  shield: { hits: 5 },
+  /** A bulletproof vest: worn when picked up, `hp` more health (healed at once too); it falls where its wearer dies. */
+  vest: { hp: 50 },
+  /** A shield or vest spot on the map fills again this long after it is emptied. */
+  gearRespawn: 90,
+  /**
+   * Supply drops: when fewer than half the map's health packs are left lying about, a crate falls on
+   * one of the fixed drop points, shown on the minimap for the `fall` s it takes to come down from
+   * `height` m. It holds `packs` health packs and a shield or a vest; holding the interact key for
+   * `open` s opens it and spills them round it.
+   */
+  supply: { fall: 10, height: 80, packs: [2, 4], open: 1 },
   /** Computer enemies (企劃 五). */
   bots: {
     count: 10,

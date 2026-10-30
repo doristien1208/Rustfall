@@ -62,6 +62,25 @@ export const PACK_SPOTS: readonly PackSpot[] = [
   { x: -20, y: 0, z: 116, cabinet: false },
 ];
 
+export type GearKind = 'shield' | 'vest';
+
+/** Shields and vests lying in buildings (企劃 七); a spot fills again RULES.gearRespawn s after it is emptied. */
+export const GEAR_SPOTS: readonly { kind: GearKind; x: number; y: number; z: number }[] = [
+  { kind: 'shield', x: 35, y: 0, z: -60 }, // the warehouse, between the shelf rows
+  { kind: 'shield', x: 66, y: 0, z: -13 }, // the hall, under the bridge
+  { kind: 'shield', x: -58.5, y: 0, z: 23 }, // the ruin, north-west corner
+  { kind: 'vest', x: -46, y: 4.5, z: -47.5 }, // the corner shop, the flat's east room
+  { kind: 'vest', x: 78, y: 4, z: 45 }, // the office block, first floor
+];
+
+/** Where supply crates come down: fixed points under open sky, one in each zone. */
+export const DROP_POINTS: readonly { x: number; z: number }[] = [
+  { x: -77, z: 37 }, // city: the park
+  { x: 3.5, z: 10 }, // rail yard: between the tracks
+  { x: 50, z: 27 }, // factory: the yard between the hall and the office block
+  { x: 0, z: 110 }, // forest strip
+];
+
 /** A light prop the server's physics moves (企劃 七): pushed by bodies, knocked by bullets and blasts. */
 export interface LightProp {
   id: number;

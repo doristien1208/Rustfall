@@ -7,7 +7,8 @@ import type { GameEvent, ItemsState } from './sim/game';
 /** One input step, packed: [seq, mx, mz, yaw, pitch, bits, weapon (0 none, 1 pistol, 2 sniper), fire or 0]. */
 export type PackedInput = [number, number, number, number, number, number, number, [number, number, number, number] | 0];
 
-export const BIT = { jump: 1, crouch: 2, sprint: 4, scope: 8, breath: 16, reload: 32, use: 64, interact: 128 } as const;
+/** `slot`: this input selects an item slot, the first one, or the second with `slot2`. */
+export const BIT = { jump: 1, crouch: 2, sprint: 4, scope: 8, breath: 16, reload: 32, use: 64, interact: 128, slot: 256, slot2: 512 } as const;
 export const WEAPON_CODE: Record<WeaponId, number> = { pistol: 1, sniper: 2 };
 export const CODE_WEAPON: Record<number, WeaponId | undefined> = { 1: 'pistol', 2: 'sniper' };
 

@@ -81,7 +81,7 @@ export function worldToMap(px: number, x: number, z: number): { u: number; v: nu
   return { u: ((x + MAP_HALF) / SIZE) * px, v: ((z + MAP_HALF) / SIZE) * px };
 }
 
-/** The corner minimap: the map plus an arrow for the player. */
+/** The corner minimap: the map, a supply crate on its way or not yet opened, and an arrow for the player. */
 export class Minimap {
   readonly canvas = document.createElement('canvas');
   private readonly base: HTMLCanvasElement;
@@ -92,9 +92,24 @@ export class Minimap {
     this.base = drawMap(px);
   }
 
-  draw(me: { x: number; z: number; yaw: number } | null): void {
+  draw(me: { x: number; z: number; yaw: number } | null, crate: { x: number; z: number } | null = null): void {
     const g = this.canvas.getContext('2d')!;
     g.drawImage(this.base, 0, 0);
+    if (crate) {
+      // a pulsing ring round a small box
+      const { u, v } = worldToMap(this.px, crate.x, crate.z);
+      const pulse = (performance.now() / 900) % 1;
+      g.strokeStyle = `rgba(120, 200, 255, ${1 - pulse})`;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(u, v, 5 + pulse * 9, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = '#78c8ff';
+      g.strokeStyle = '#1b1b1b';
+      g.lineWidth = 1;
+      g.fillRect(u - 4, v - 4, 8, 8);
+      g.strokeRect(u - 4, v - 4, 8, 8);
+    }
     if (!me) return;
     const { u, v } = worldToMap(this.px, me.x, me.z);
     g.save();

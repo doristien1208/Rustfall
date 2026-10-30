@@ -5,11 +5,13 @@ import type { WeaponId } from '../constants';
 import { LADDERS } from '../map/layout';
 import type { Game, Phase, Player } from '../sim/game';
 import type { MoveState } from '../sim/move';
-import type { WeaponState } from '../sim/weapons';
+import type { Carry, WeaponState } from '../sim/weapons';
 
 const PHASES: Phase[] = ['waiting', 'dropping', 'alive', 'dead'];
 const F = { crouch: 4, scoped: 8, sniper: 16, shield: 32, reload: 64, bot: 128 } as const;
 const ANGLE = 32767 / Math.PI;
+/** Slot contents as two bits each: 0 empty. */
+const CARRY: (Carry | null)[] = [null, 'pack', 'shield'];
 
 export interface BodySnap {
   id: number;
@@ -17,6 +19,7 @@ export interface BodySnap {
   crouch: boolean;
   scoped: boolean;
   weapon: WeaponId;
+  /** The landing shield (cannot be hurt). */
   shield: boolean;
   reloading: boolean;
   bot: boolean;
@@ -26,6 +29,9 @@ export interface BodySnap {
   yaw: number;
   pitch: number;
   hp: number;
+  /** Bullets a switched-on shield item will still stop (0: none on). */
+  guard: number;
+  vest: boolean;
 }
 
 export interface SelfSnap {
@@ -35,7 +41,7 @@ export interface SelfSnap {
   weapons: WeaponState;
   /** Seconds until a dead player may drop again (0 when they may). */
   respawnIn: number;
-  /** Seconds spent opening a cabinet with a health pack (0 when not). */
+  /** Seconds spent opening a cabinet or a supply crate (0 when not). */
   opening: number;
 }
 
@@ -86,7 +92,7 @@ export function encodeBodies(game: Game): Uint8Array {
     v.setInt16(o + 14, Math.round(wrap(p.yaw) * ANGLE), true);
     v.setInt16(o + 16, Math.round(wrap(p.pitch) * ANGLE), true);
     v.setUint8(o + 18, Math.max(0, Math.min(255, Math.round(p.hp))));
-    v.setUint8(o + 19, 0);
+    v.setUint8(o + 19, (p.vest ? 1 : 0) | (Math.min(7, p.guard) << 1));
     v.setUint16(o + 20, 0, true);
     o += 22;
   }
@@ -123,7 +129,8 @@ export function encodeSelf(game: Game, p: Player | null, tickHz: number): Uint8A
   u8(w.ammo.pistol);
   u8(w.ammo.sniper);
   for (const x of [w.cooldown, w.reload, w.switching, w.bloom, w.breath]) f32(x);
-  u8(w.packs);
+  // the slots, two bits each, then the selected one
+  u8(CARRY.indexOf(w.items[0] ?? null) | (CARRY.indexOf(w.items[1] ?? null) << 2) | (w.sel << 4));
   f32(w.heal);
   f32(p.phase === 'dead' ? Math.max(0, (p.respawnAt - game.tick) / tickHz) : 0);
   f32(p.opening?.t ?? 0);
@@ -203,6 +210,8 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
       yaw: v.getInt16(o + 14, true) / ANGLE,
       pitch: v.getInt16(o + 16, true) / ANGLE,
       hp: v.getUint8(o + 18),
+      guard: (v.getUint8(o + 19) >> 1) & 7,
+      vest: !!(v.getUint8(o + 19) & 1),
     });
     o += 22;
   }
@@ -227,7 +236,9 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
   const cur: WeaponId = v.getUint8(o++) ? 'sniper' : 'pistol';
   const ammo = { pistol: v.getUint8(o++), sniper: v.getUint8(o++) };
   const [cooldown, reload, switching, bloom, breath] = [f32(), f32(), f32(), f32(), f32()];
-  const packs = v.getUint8(o++);
+  const slots = v.getUint8(o++);
+  const items = [CARRY[slots & 3], CARRY[(slots >> 2) & 3]].filter((c): c is Carry => !!c);
+  const sel = (slots >> 4) & 3;
   const heal = f32();
   const respawnIn = f32();
   const opening = f32();
@@ -250,7 +261,7 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
         mantle: bits & 4 ? { t: t!, fx: fx!, fy: fy!, fz: fz!, tx: tx!, ty: ty!, tz: tz! } : null,
         ladder: bits & 8 && li ? LADDERS[li - 1]!.id : null,
       },
-      weapons: { cur, ammo, cooldown: cooldown!, reload: reload!, switching: switching!, bloom: bloom!, breath: breath!, packs, heal },
+      weapons: { cur, ammo, cooldown: cooldown!, reload: reload!, switching: switching!, bloom: bloom!, breath: breath!, items, sel, heal },
       respawnIn,
       opening,
     },

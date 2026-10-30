@@ -5,7 +5,7 @@
 import type { SelfSnap } from '../../shared/net/snapshot';
 import { simulateInput, type PlayerInput } from '../../shared/sim/game';
 import { cloneMove, type MoveState } from '../../shared/sim/move';
-import type { WeaponState } from '../../shared/sim/weapons';
+import { cloneWeapons, type WeaponState } from '../../shared/sim/weapons';
 
 export class Predictor {
   move: MoveState | null = null;
@@ -27,7 +27,7 @@ export class Predictor {
       return;
     }
     this.move = cloneMove(self.move);
-    this.weapons = { ...self.weapons, ammo: { ...self.weapons.ammo } };
+    this.weapons = cloneWeapons(self.weapons);
     this.prev = { x: this.move.x, y: this.move.y, z: this.move.z };
   }
 
@@ -48,7 +48,7 @@ export class Predictor {
     this.pending = this.pending.filter((i) => i.seq > self.lastSeq);
     const before = { x: this.move.x, y: this.move.y, z: this.move.z };
     const move = cloneMove(self.move);
-    const weapons: WeaponState = { ...self.weapons, ammo: { ...self.weapons.ammo } };
+    const weapons = cloneWeapons(self.weapons);
     for (const inp of this.pending) {
       // replayed shots were already shown; only their effect on the weapon state matters here
       const r = simulateInput(move, weapons, inp);

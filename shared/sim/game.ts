@@ -3,12 +3,12 @@
 
 import { DT, MAX_PLAYERS, RULES, TICK_HZ, type WeaponId, type Zone } from '../constants';
 import type { Shape, Vec3 } from '../map/geom';
-import { EXPLOSIVES, EXPLOSIVE_BY_SHAPE, PACK_SPOTS, blastOf } from '../map/items';
+import { DROP_POINTS, EXPLOSIVES, EXPLOSIVE_BY_SHAPE, GEAR_SPOTS, PACK_SPOTS, blastOf } from '../map/items';
 import { MAP_HALF, SHAPES, inHole } from '../map/layout';
 import { fits, floorAt, rayWorld } from './collide';
 import { hitBody, type Body } from './hitbox';
 import { cloneMove, eyeOf, lookDir, newMoveState, stepMove, type MoveInput, type MoveState } from './move';
-import { angleBetween, canFire, damageOf, fire, newWeapons, spreadOf, startReload, switchTo, tickWeapons, type WeaponState } from './weapons';
+import { angleBetween, canFire, damageOf, fire, newWeapons, spreadOf, startReload, switchTo, tickWeapons, type Carry, type WeaponState } from './weapons';
 
 /** Is the body running at sprint speed (sprint asked for, standing, moving)? Spread uses this. */
 export function isSprinting(move: MoveState, sprintAsked: boolean): boolean {
@@ -19,13 +19,17 @@ export function isSprinting(move: MoveState, sprintAsked: boolean): boolean {
  * One input step for one player: movement, weapon timers, switching, reloading and firing. The server and
  * the client's prediction both call this, so a shot the client shows is a shot the server accepts.
  */
-export function simulateInput(move: MoveState, w: WeaponState, inp: PlayerInput): { scoped: boolean; fired: boolean; weapon: WeaponId; spread: number; healed: boolean } {
+export function simulateInput(move: MoveState, w: WeaponState, inp: PlayerInput): { scoped: boolean; fired: boolean; weapon: WeaponId; spread: number; healed: boolean; used: Carry | null } {
   const pitch = Math.max(-1.5, Math.min(1.5, inp.pitch));
   if (inp.weapon && inp.weapon !== w.cur) switchTo(w, inp.weapon);
-  // a health pack: used up as it starts; for a second the body is slow and cannot fire or scope
-  if (inp.use && w.packs > 0 && w.heal <= 0) {
-    w.packs--;
-    w.heal = RULES.pack.use;
+  if (inp.slot !== undefined && inp.slot < w.items.length) w.sel = inp.slot;
+  // the selected item, used up as it starts: a health pack makes the body slow and unable to fire or
+  // scope for a second; a shield switches on at once
+  let used: Carry | null = null;
+  if (inp.use && w.heal <= 0 && w.items[w.sel]) {
+    used = w.items.splice(w.sel, 1)[0]!;
+    w.sel = Math.max(0, Math.min(w.sel, w.items.length - 1));
+    if (used === 'pack') w.heal = RULES.pack.use;
   }
   const healing = w.heal > 0;
   const scoped = inp.scope && w.cur === 'sniper' && w.switching <= 0 && !healing;
@@ -44,7 +48,12 @@ export function simulateInput(move: MoveState, w: WeaponState, inp: PlayerInput)
     fire(w);
     fired = true;
   }
-  return { scoped, fired, weapon, spread, healed };
+  return { scoped, fired, weapon, spread, healed, used };
+}
+
+/** Most health a body can have: more with a vest on. */
+export function maxHp(p: { vest: boolean }): number {
+  return RULES.hp + (p.vest ? RULES.vest.hp : 0);
 }
 
 export type Phase = 'waiting' | 'dropping' | 'alive' | 'dead';
@@ -63,9 +72,11 @@ export interface PlayerInput {
   breath: boolean;
   reload: boolean;
   weapon?: WeaponId;
-  /** Use the carried health pack. */
+  /** Select this item slot. */
+  slot?: number;
+  /** Use the item in the selected slot. */
   use?: boolean;
-  /** Held to pick up a health pack (or open the cabinet it is in). */
+  /** Held to pick up an item (or open the cabinet or crate it is in). */
   interact?: boolean;
   /** A shot in this step: the direction (with spread already applied) and the server tick the shooter's view showed. */
   fire?: { x: number; y: number; z: number; rt: number };
@@ -100,19 +111,29 @@ export interface Player {
   respawnAt: number;
   stats: Stats;
   joinedAt: number;
-  /** Opening a cabinet with a health pack in it: which pack, and for how long so far. */
-  opening: { pack: number; t: number } | null;
+  /** Opening a cabinet or a supply crate: which item, and for how long so far. */
+  opening: { item: number; t: number } | null;
+  /** Bullets the switched-on shield will still stop (0: none on). */
+  guard: number;
+  /** Wearing a bulletproof vest (more health). */
+  vest: boolean;
 }
 
 /** What killed someone: a gun, an explosion, or the fire one leaves. */
 export type KillCause = WeaponId | 'blast' | 'fire';
 
-export interface PackState {
+export type ItemKind = Carry | 'vest' | 'crate';
+
+/** Something lying on the map to take: a health pack (maybe in a cabinet), a shield, a vest, a supply crate. */
+export interface ItemState {
   id: number;
+  kind: ItemKind;
   x: number;
   y: number;
   z: number;
   cabinet: boolean;
+  /** A supply crate: the tick it lands (it falls until then and cannot be opened). */
+  land?: number;
 }
 
 export interface BurnState {
@@ -132,7 +153,7 @@ export interface ItemsState {
   /** Hits taken so far by each explosive (by id). */
   hits: number[];
   burns: { x: number; z: number; r: number; left: number }[];
-  packs: PackState[];
+  items: ItemState[];
 }
 
 /**
@@ -156,9 +177,11 @@ export type GameEvent =
   /** An explosive took its n-th hit (it hisses or leaks before the last one). */
   | { e: 'boomhit'; i: number; n: number }
   | { e: 'explode'; i: number; p: Vec3; r: number; fire: number }
-  /** A health pack appeared (dropped by the dead) or was taken. */
-  | { e: 'pack'; id: number; taken: boolean; x: number; y: number; z: number; cabinet: boolean; by: number }
+  /** An item appeared (dropped by the dead, spilled from a crate, a spot filled, a crate on its way) or was taken. */
+  | ({ e: 'item'; taken: boolean; by: number } & ItemState)
   | { e: 'heal'; id: number; hp: number }
+  /** A shield switched on (left = all its hits) or stopped a bullet. */
+  | { e: 'guard'; id: number; left: number }
   | { e: 'drop'; id: number; x: number; z: number }
   | { e: 'landed'; id: number };
 
@@ -194,10 +217,32 @@ export class Game {
   private readonly boom = EXPLOSIVES.map(() => ({ hits: 0, by: 0, gone: false }));
   private pendingBlasts: { i: number; by: number; at: number }[] = [];
   burns: BurnState[] = [];
-  packs: PackState[] = PACK_SPOTS.map((s, id) => ({ id, ...s }));
-  private nextPack = PACK_SPOTS.length;
+  /** Items lying about: the health packs of the map, then the shield and vest spots, then whatever turns up. */
+  items: ItemState[] = [
+    ...PACK_SPOTS.map((s, id): ItemState => ({ id, kind: 'pack', ...s })),
+    ...GEAR_SPOTS.map((s, i): ItemState => ({ id: PACK_SPOTS.length + i, kind: s.kind, x: s.x, y: s.y, z: s.z, cabinet: false })),
+  ];
+  private nextItem = PACK_SPOTS.length + GEAR_SPOTS.length;
+  /** Gear spot of each item lying on one (by item id), and the tick each emptied spot fills again. */
+  private readonly gearAt = new Map<number, number>(GEAR_SPOTS.map((_, i) => [PACK_SPOTS.length + i, i]));
+  private readonly gearDue = new Map<number, number>();
+  /** The supply crate falling or waiting to be opened, and what is in it (the clients do not know). */
+  private crate: { id: number; contents: ItemKind[] } | null = null;
+  private readonly rand: () => number;
   /** Light props (server physics), when the server attaches them. */
   props: PropWorld | null = null;
+
+  /** `seed`: where the supply drops' choices start (tests repeat with the default). */
+  constructor(seed = 1) {
+    let a = seed >>> 0;
+    this.rand = () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
 
   get humans(): Player[] {
     return [...this.players.values()].filter((p) => !p.bot);
@@ -227,6 +272,8 @@ export class Game {
       stats: { score: 0, kills: 0, botKills: 0, deaths: 0, headshots: 0 },
       joinedAt: now,
       opening: null,
+      guard: 0,
+      vest: false,
     };
     if (this.nextId > 250) this.nextId = 1; // ids fit in a byte; old ones are long gone by then
     while (this.players.has(this.nextId)) this.nextId++;
@@ -247,12 +294,15 @@ export class Game {
     return p.phase === 'waiting' || (p.phase === 'dead' && this.tick >= p.respawnAt);
   }
 
-  /** Where a drop aimed at (x, z) lands: the nearest open ground (企劃 三: never inside a building). */
+  /**
+   * Where a drop aimed at (x, z) lands: the nearest open ground under open sky (企劃 三: never inside
+   * a building; the user's decision, 2026-10-30: nor through a roof, the hall's included).
+   */
   landingSpot(x: number, z: number): { x: number; z: number } {
     const lim = MAP_HALF - 2;
     x = Math.max(-lim, Math.min(lim, x));
     z = Math.max(-lim, Math.min(lim, z));
-    const ok = (cx: number, cz: number) => fits(cx, cz, 0, RULES.move.standHeight) && !inHole(cx, cz) && floorAt(cx, cz, 0) === 0;
+    const ok = (cx: number, cz: number) => fits(cx, cz, 0, RULES.drop.height) && !inHole(cx, cz) && floorAt(cx, cz, 0) === 0;
     if (ok(x, z)) return { x, z };
     for (let r = 1; r < 60; r += 1) {
       for (let k = 0; k < 16; k++) {
@@ -273,6 +323,8 @@ export class Game {
     p.phase = 'dropping';
     p.hp = RULES.hp;
     p.weapons = newWeapons();
+    p.guard = 0;
+    p.vest = false;
     p.move = newMoveState(spot.x, RULES.drop.height, spot.z);
     p.scoped = false;
     p.inputs = [];
@@ -285,6 +337,8 @@ export class Game {
     p.phase = 'alive';
     p.hp = RULES.hp;
     p.weapons = newWeapons();
+    p.guard = 0;
+    p.vest = false;
     p.move = newMoveState(x, 0, z);
     p.yaw = yaw;
     p.pitch = 0;
@@ -309,6 +363,7 @@ export class Game {
     for (const p of this.players.values()) this.stepPlayer(p);
     this.stepBullets();
     this.stepBlasts();
+    this.stepItems();
     this.props?.step([...this.players.values()].filter((p) => p.phase === 'alive').map((p) => ({ x: p.move.x, y: p.move.y, z: p.move.z, vx: p.move.vx, vz: p.move.vz, crouch: p.move.crouch })));
     this.record();
   }
@@ -318,7 +373,7 @@ export class Game {
       gone: this.boom.flatMap((b, i) => (b.gone ? [i] : [])),
       hits: this.boom.map((b) => b.hits),
       burns: this.burns.map((b) => ({ x: b.x, z: b.z, r: b.r, left: (b.until - this.tick) / TICK_HZ })),
-      packs: this.packs.map((p) => ({ ...p })),
+      items: this.items.map((k) => ({ ...k })),
     };
   }
 
@@ -374,48 +429,118 @@ export class Game {
     p.lastSeq = inp.seq;
     p.yaw = inp.yaw;
     p.pitch = Math.max(-1.5, Math.min(1.5, inp.pitch));
-    // a pack is not wasted on full health (the client does not ask then either)
-    if (inp.use && p.hp >= RULES.hp) inp = { ...inp, use: false };
-    const r = simulateInput(p.move, p.weapons, inp);
+    // an item is not wasted: no pack on full health, no shield while one is on (the client does not
+    // ask then either)
+    const w = p.weapons;
+    const sel = w.items[inp.slot !== undefined && inp.slot < w.items.length ? inp.slot : w.sel];
+    if (inp.use && ((sel === 'pack' && p.hp >= maxHp(p)) || (sel === 'shield' && p.guard > 0))) inp = { ...inp, use: false };
+    const r = simulateInput(p.move, w, inp);
     p.scoped = r.scoped;
+    if (r.used === 'shield') {
+      p.guard = RULES.shield.hits;
+      this.events.push({ e: 'guard', id: p.id, left: p.guard });
+    }
     if (r.fired) this.fireShot(p, inp, r.weapon, r.spread);
     if (r.healed) {
-      p.hp = Math.min(RULES.hp, p.hp + RULES.pack.heal);
+      p.hp = Math.min(maxHp(p), p.hp + RULES.pack.heal);
       this.events.push({ e: 'heal', id: p.id, hp: p.hp });
     }
     this.interact(p, !!inp.interact);
   }
 
-  /** Holding the interact key by a health pack: picks it up, or opens its cabinet first. */
+  /** Holding the interact key by an item: picks it up, or opens its cabinet or crate first. */
   private interact(p: Player, held: boolean): void {
-    const near = held && p.weapons.packs < RULES.pack.carry ? this.packNear(p) : null;
+    const near = held ? this.itemNear(p) : null;
     if (!near) {
       p.opening = null;
       return;
     }
-    if (near.cabinet) {
-      if (p.opening?.pack !== near.id) p.opening = { pack: near.id, t: 0 };
+    const wait = near.kind === 'crate' ? RULES.supply.open : near.cabinet ? RULES.pack.openCabinet : 0;
+    if (wait > 0) {
+      if (p.opening?.item !== near.id) p.opening = { item: near.id, t: 0 };
       p.opening.t += DT;
-      if (p.opening.t < RULES.pack.openCabinet) return;
+      if (p.opening.t < wait) return;
     }
     p.opening = null;
-    this.packs = this.packs.filter((k) => k !== near);
-    p.weapons.packs++;
-    this.events.push({ e: 'pack', id: near.id, taken: true, x: near.x, y: near.y, z: near.z, cabinet: near.cabinet, by: p.id });
+    this.takeItem(near, p.id);
+    if (near.kind === 'crate') this.openCrate(near);
+    else if (near.kind === 'vest') {
+      p.vest = true;
+      p.hp = Math.min(maxHp(p), p.hp + RULES.vest.hp);
+      this.events.push({ e: 'heal', id: p.id, hp: p.hp });
+    } else p.weapons.items.push(near.kind);
   }
 
-  /** The health pack within reach of the player, if any. */
-  packNear(p: Player): PackState | null {
-    let best: PackState | null = null;
+  /** Can this player take this item now (a free slot, no vest on yet, a crate that has landed)? */
+  canTake(p: Player, k: ItemState): boolean {
+    if (k.kind === 'crate') return (k.land ?? 0) <= this.tick;
+    if (k.kind === 'vest') return !p.vest;
+    return p.weapons.items.length < RULES.slots;
+  }
+
+  /** The nearest item within reach that the player can take, if any. */
+  itemNear(p: Player): ItemState | null {
+    let best: ItemState | null = null;
     let bd: number = RULES.pack.reach;
-    for (const k of this.packs) {
+    for (const k of this.items) {
       const d = Math.hypot(k.x - p.move.x, k.z - p.move.z);
-      if (d <= bd && Math.abs(k.y - p.move.y) < 2) {
+      if (d <= bd && Math.abs(k.y - p.move.y) < 2 && this.canTake(p, k)) {
         bd = d;
         best = k;
       }
     }
     return best;
+  }
+
+  private addItem(k: Omit<ItemState, 'id'>, by = 0): ItemState {
+    const item: ItemState = { id: this.nextItem++, ...k };
+    this.items.push(item);
+    this.events.push({ e: 'item', taken: false, by, ...item });
+    return item;
+  }
+
+  /** An item leaves the map; an emptied shield or vest spot fills again later. */
+  private takeItem(k: ItemState, by: number): void {
+    this.items = this.items.filter((x) => x !== k);
+    this.events.push({ e: 'item', taken: true, by, ...k });
+    const spot = this.gearAt.get(k.id);
+    if (spot !== undefined) {
+      this.gearAt.delete(k.id);
+      this.gearDue.set(spot, this.tick + RULES.gearRespawn * TICK_HZ);
+    }
+  }
+
+  /** A crate opened: what was in it lies round where it stood. */
+  private openCrate(c: ItemState): void {
+    const contents = this.crate?.id === c.id ? this.crate.contents : [];
+    this.crate = null;
+    contents.forEach((kind, i) => {
+      const a = (i / contents.length) * Math.PI * 2;
+      this.addItem({ kind, x: c.x + Math.cos(a) * 0.8, y: c.y, z: c.z + Math.sin(a) * 0.8, cabinet: false });
+    });
+  }
+
+  /**
+   * Once a second: emptied shield and vest spots whose time has come fill again, and when fewer than
+   * half the map's health packs are lying about (and no crate is on its way or unopened), a supply
+   * crate starts to fall on one of the drop points.
+   */
+  private stepItems(): void {
+    if (this.tick % TICK_HZ !== 0) return;
+    for (const [spot, due] of this.gearDue) {
+      if (due > this.tick) continue;
+      this.gearDue.delete(spot);
+      const s = GEAR_SPOTS[spot]!;
+      this.gearAt.set(this.addItem({ kind: s.kind, x: s.x, y: s.y, z: s.z, cabinet: false }).id, spot);
+    }
+    const packs = this.items.filter((k) => k.kind === 'pack').length;
+    if (this.crate || packs * 2 >= PACK_SPOTS.length) return;
+    const at = DROP_POINTS[Math.floor(this.rand() * DROP_POINTS.length)]!;
+    const [lo, hi] = RULES.supply.packs;
+    const n = lo! + Math.floor(this.rand() * (hi! - lo! + 1));
+    const contents: ItemKind[] = [...Array<ItemKind>(n).fill('pack'), this.rand() < 0.5 ? 'shield' : 'vest'];
+    const c = this.addItem({ kind: 'crate', x: at.x, y: 0, z: at.z, cabinet: false, land: this.tick + RULES.supply.fall * TICK_HZ });
+    this.crate = { id: c.id, contents };
   }
 
   private eye(p: Player): Vec3 {
@@ -467,7 +592,9 @@ export class Game {
     }
     if (best) {
       const p = { x: a.x + (b.x - a.x) * best.t, y: a.y + (b.y - a.y) * best.t, z: a.z + (b.z - a.z) * best.t };
-      this.events.push({ e: 'impact', p, body: true });
+      // a shield takes the bullet: sparks, not blood
+      const guarded = best.target.guard > 0 && !this.invulnerable(best.target);
+      this.events.push({ e: 'impact', p, body: !guarded });
       this.damage(shooter, best.target, weapon, best.zone, Math.hypot(p.x - origin.x, p.y - origin.y, p.z - origin.z), origin);
       return true;
     }
@@ -567,7 +694,7 @@ export class Game {
     this.rankDirty = true;
   }
 
-  /** A death: stats, scores (none for killing yourself), the kill event, and the pack it carried. */
+  /** A death: stats, scores (none for killing yourself), the kill event, and what it carried. */
   private kill(by: Player | null, to: Player, cause: KillCause, zone: Zone, dist: number): void {
     to.hp = 0;
     to.phase = 'dead';
@@ -584,13 +711,14 @@ export class Game {
         by.stats.headshots++;
       }
     }
-    // the carried health pack falls where its owner died, for anyone to take (企劃 七)
-    if (to.weapons.packs > 0) {
-      to.weapons.packs = 0;
-      const k: PackState = { id: this.nextPack++, x: to.move.x, y: to.move.y, z: to.move.z, cabinet: false };
-      this.packs.push(k);
-      this.events.push({ e: 'pack', id: k.id, taken: false, x: k.x, y: k.y, z: k.z, cabinet: false, by: to.id });
-    }
+    // what it carried and the vest it wore fall where it died, for anyone to take (企劃 七); a shield
+    // already on is gone
+    const left: ItemKind[] = [...to.weapons.items, ...(to.vest ? (['vest'] as const) : [])];
+    to.weapons.items = [];
+    to.weapons.sel = 0;
+    to.vest = false;
+    to.guard = 0;
+    left.forEach((kind, i) => this.addItem({ kind, x: to.move.x + i * 0.45, y: to.move.y, z: to.move.z, cabinet: false }, to.id));
     this.events.push({ e: 'kill', by: by?.id ?? 0, to: to.id, w: cause, zone, dist: Math.round(dist) });
   }
 
@@ -612,6 +740,11 @@ export class Game {
 
   private damage(by: Player, to: Player, weapon: WeaponId, zone: Zone, dist: number, from: Vec3): void {
     if (this.invulnerable(to)) return;
+    if (to.guard > 0) {
+      to.guard--;
+      this.events.push({ e: 'guard', id: to.id, left: to.guard });
+      return;
+    }
     const dmg = damageOf(weapon, zone, dist);
     to.hp -= dmg;
     by.stats.score += RULES.score.hit[zone];

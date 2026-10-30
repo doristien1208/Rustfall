@@ -19,16 +19,25 @@ export interface WeaponState {
   bloom: number;
   /** Seconds of steady aim left while holding breath (sniper). */
   breath: number;
-  /** Health packs carried (0 or 1). */
-  packs: number;
+  /** Items carried, one per slot (at most RULES.slots), and the selected slot. */
+  items: Carry[];
+  sel: number;
   /** Seconds left of using a health pack (0 when not using one). */
   heal: number;
 }
 
+/** What a slot can hold. */
+export type Carry = 'pack' | 'shield';
+
 export const SWITCH_TIME = 0.4;
 
 export function newWeapons(): WeaponState {
-  return { cur: 'pistol', ammo: { pistol: P.magazine, sniper: S.magazine }, cooldown: 0, reload: 0, switching: 0, bloom: 0, breath: S.breath, packs: 0, heal: 0 };
+  return { cur: 'pistol', ammo: { pistol: P.magazine, sniper: S.magazine }, cooldown: 0, reload: 0, switching: 0, bloom: 0, breath: S.breath, items: [], sel: 0, heal: 0 };
+}
+
+/** A copy that shares nothing with the original (the client's prediction replays on copies). */
+export function cloneWeapons(w: WeaponState): WeaponState {
+  return { ...w, ammo: { ...w.ammo }, items: [...w.items] };
 }
 
 /** Advances the timers; returns true on the step a health pack finishes being used. */
