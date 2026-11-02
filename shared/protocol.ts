@@ -48,17 +48,20 @@ export interface RecordRow {
   leftAt: number;
 }
 
-export type RefuseReason = 'full' | 'name' | 'badname' | 'nogame' | 'watchfull';
+export type RefuseReason = 'full' | 'name' | 'badname' | 'nogame' | 'watchfull' | 'maint';
 
 export type S2C =
   | { t: 'welcome'; token: string; version: string }
-  | { t: 'lobby'; playing: number; max: number; watching: number; maxWatch: number }
+  /** `maint`: a Game Hub maintenance is on (nobody may join or watch). */
+  | { t: 'lobby'; playing: number; max: number; watching: number; maxWatch: number; maint: boolean }
   | { t: 'joined'; id: number; tick: number }
   /** Now watching the game (觀戰). */
   | { t: 'watching'; tick: number }
   | { t: 'refused'; reason: RefuseReason }
-  /** Out of the room; `ended`: the last player left while this one was watching. */
-  | { t: 'left'; ended?: boolean }
+  /** Out of the room; `ended`: the last player left while this one was watching; `maint`: closed for maintenance. */
+  | { t: 'left'; ended?: boolean; maint?: boolean }
+  /** A Game Hub maintenance closes the room in `secs` s (null: called off), with the note from the hub. */
+  | { t: 'maint'; secs: number | null; note: string }
   /** The ranking, and the names of those watching (shown under it). */
   | { t: 'rank'; rows: RankRow[]; watchers: string[] }
   | { t: 'ev'; tick: number; ev: GameEvent[] }

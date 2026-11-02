@@ -40,7 +40,7 @@ net.onMessage = (m) => {
       if (watching) net.send({ t: 'watch' });
       break;
     case 'lobby':
-      entry.setLobby(m.playing, m.watching);
+      entry.setLobby(m.playing, m.watching, m.maint);
       break;
     case 'refused':
       if (watching) leaveGame(); // the game ended while the connection was down
@@ -65,10 +65,13 @@ net.onMessage = (m) => {
       watching = true;
       game = new GameView(app, net, -1, settings, leaveGame, true);
       break;
-    case 'left':
+    case 'left': {
+      const was = watching;
       leaveGame();
-      if (m.ended) entry.notice('遊戲已結束：最後一名玩家離開了');
+      if (m.maint) entry.notice(was ? '伺服器維護更新中，請稍後再來' : '伺服器維護更新中：你這次的戰績已寫入，請稍後再來');
+      else if (m.ended) entry.notice('遊戲已結束：最後一名玩家離開了');
       break;
+    }
     case 'records':
       entry.showRecords(`「${m.name}」的戰績`, m.rows, false);
       break;

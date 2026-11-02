@@ -8,6 +8,7 @@ import { MAX_WATCHERS, RULES } from '../shared/constants';
 import { decodeSnapshot, type Snapshot } from '../shared/net/snapshot';
 import type { C2S, S2C } from '../shared/protocol';
 import { createApp } from '../server/app';
+import { readMaintenance } from '../server/maintenance';
 import { physicsReady } from '../server/physics';
 
 interface Client {
@@ -24,11 +25,11 @@ afterEach(() => {
 });
 
 /** A test server; computer enemies are off unless asked for (they would shoot the test players). */
-async function start(graceMs = 50, bots = 0) {
+async function start(graceMs = 50, bots = 0, maintSeconds?: number) {
   await physicsReady;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rustfall-'));
   const file = path.join(dir, 'records.json');
-  const { server, hub } = createApp(null, { recordsFile: file, graceMs, bots });
+  const { server, hub } = createApp(null, { recordsFile: file, graceMs, bots, maintSeconds });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
   cleanups.push(() => {
@@ -250,4 +251,65 @@ describe('watching (觀戰)', () => {
     // spectators add no simulation work and the player keeps playing
     expect(hub.room!.game.humans).toHaveLength(1);
   }, 10000);
+});
+
+describe('Game Hub maintenance', () => {
+  it('warns the room, then records every visit (a dropped connection too) and closes it', async () => {
+    const { port, hub, file } = await start(10000, 0, 1);
+    const a = await client(port, '阿甲');
+    a.send({ t: 'join' });
+    await a.wait('joined');
+    const b = await client(port, '阿乙');
+    b.send({ t: 'join' });
+    await b.wait('joined');
+    const v = await client(port, '看戲的');
+    v.send({ t: 'watch' });
+    await v.wait('watching');
+    const lobby = await client(port, '大廳');
+    await lobby.wait('lobby');
+    b.ws.close(); // in the grace period when the countdown ends
+    await sleep(100);
+
+    hub.setMaintenance('更新到新版');
+    expect(await a.wait('maint')).toMatchObject({ secs: 1, note: '更新到新版' });
+    await v.wait('maint');
+    expect((await lobby.wait('lobby', (m) => m.maint)).maint).toBe(true);
+    // nobody gets in meanwhile
+    lobby.send({ t: 'join' });
+    expect((await lobby.wait('refused')).reason).toBe('maint');
+    lobby.send({ t: 'watch' });
+    expect((await lobby.wait('refused')).reason).toBe('maint');
+
+    expect((await a.wait('left', undefined, 3000)).maint).toBe(true);
+    expect((await v.wait('left')).maint).toBe(true);
+    expect(hub.room).toBeNull();
+    expect(hub.health()).toMatchObject({ playing: 0, watching: 0 });
+    const rows = JSON.parse(fs.readFileSync(file, 'utf8')) as { name: string }[];
+    expect(rows.map((r) => r.name).sort()).toEqual(['阿乙', '阿甲'].sort());
+  }, 10000);
+
+  it('called off before the countdown ends: the game goes on', async () => {
+    const { port, hub } = await start(50, 0, 1);
+    const a = await client(port, '阿甲');
+    a.send({ t: 'join' });
+    await a.wait('joined');
+    hub.setMaintenance('');
+    await a.wait('maint', (m) => m.secs !== null);
+    hub.setMaintenance(null);
+    expect((await a.wait('maint', (m) => m.secs === null)).secs).toBeNull();
+    await sleep(1300);
+    expect(hub.room?.game.humans).toHaveLength(1);
+    expect(a.msgs.some((m) => m.t === 'left')).toBe(false);
+  });
+
+  it('reads the hub\'s file in any letter case, its note only if it is UTF-8', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rustfall-maint-'));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    expect(readMaintenance(dir)).toBeNull();
+    fs.writeFileSync(path.join(dir, 'Maintenance.TXT'), '  更新到 1.2.0\r\n');
+    expect(readMaintenance(dir)).toBe('更新到 1.2.0');
+    // Big5 bytes for 更新 (a file saved on Windows in the old encoding): the countdown still runs, without the note
+    fs.writeFileSync(path.join(dir, 'Maintenance.TXT'), Buffer.from([0xa7, 0xf3, 0xb7, 0x73]));
+    expect(readMaintenance(dir)).toBe('');
+  });
 });

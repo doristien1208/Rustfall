@@ -16,12 +16,14 @@ const REFUSED: Record<RefuseReason, string> = {
   badname: `名稱要 ${NAME_MIN}–${NAME_MAX} 個字`,
   nogame: '目前沒有遊戲可看',
   watchfull: `觀戰人數已滿（${MAX_WATCHERS} 人）`,
+  maint: '伺服器維護更新中，請稍後再來',
 };
 
 export class Entry {
   readonly root = document.createElement('div');
   private playing = 0;
   private watching = 0;
+  private maint = false;
   private online = false;
 
   constructor(
@@ -93,9 +95,10 @@ export class Entry {
     this.render();
   }
 
-  setLobby(playing: number, watching: number): void {
+  setLobby(playing: number, watching: number, maint: boolean): void {
     this.playing = playing;
     this.watching = watching;
+    this.maint = maint;
     this.render();
   }
 
@@ -133,6 +136,11 @@ export class Entry {
     const watch = this.root.querySelector<HTMLButtonElement>('[data-k="watch"]')!;
     if (!this.online) {
       status.textContent = '連線中…';
+      join.disabled = watch.disabled = true;
+      return;
+    }
+    if (this.maint) {
+      status.textContent = '伺服器維護更新中，暫時無法加入或觀戰';
       join.disabled = watch.disabled = true;
       return;
     }

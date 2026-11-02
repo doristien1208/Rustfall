@@ -51,6 +51,7 @@ export class Hud {
       <div class="center" data-k="center"></div>
       <div class="tags" data-k="tags"></div>
       <div class="watchbar" data-k="watchbar"></div>
+      <div class="maint" data-k="maint"></div>
       <div class="overlay death" data-k="death"></div>
       <div class="overlay dropmap" data-k="dropmap">
         <h2>點地圖選擇降落點</h2>
@@ -168,6 +169,13 @@ export class Hud {
           `<tr class="${x.id === me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(x.name)}</td><td>${x.score}</td><td>${x.kills}</td><td>${x.botKills}</td><td>${x.deaths}</td><td>${x.headshots}</td></tr>`,
       )
       .join('')}</table>${watchers.length ? `<p class="sub watchers">觀戰中：${watchers.map(esc).join('、')}</p>` : ''}</div>`;
+  }
+
+  /** The maintenance warning at the top (null: none). */
+  maint(html: string | null): void {
+    const m = this.el.maint!;
+    m.style.display = html ? 'block' : 'none';
+    if (html && m.innerHTML !== html) m.innerHTML = html;
   }
 
   // ---- watching (觀戰) ------------------------------------------------------------------------

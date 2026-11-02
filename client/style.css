@@ -623,6 +623,32 @@ canvas.game {
   color: #ffe27a;
 }
 
+.maint {
+  display: none;
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 420px);
+  padding: 7px 14px;
+  border: 1px solid #c98a3a;
+  border-radius: 6px;
+  background: rgba(70, 40, 10, 0.82);
+  font-size: 15px;
+  text-align: center;
+}
+
+.maint b {
+  color: #ffd27a;
+}
+
+.maint small {
+  display: block;
+  margin-top: 2px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
 .tags span {
   position: absolute;
   transform: translate(-50%, -100%);

@@ -160,6 +160,8 @@ export class GameView {
   /** Who last knocked down each player, and how (a spectator may follow someone already down). */
   private readonly lastKill = new Map<number, { name: string; how: string }>();
   private readonly tagAt = new THREE.Vector3();
+  /** A Game Hub maintenance closing the room: when (performance.now() ms) and the hub's note. */
+  private maint: { at: number; note: string } | null = null;
   private readonly preset;
   private readonly governor: FrameGovernor;
 
@@ -265,6 +267,10 @@ export class GameView {
     if (m.t === 'rank') {
       this.rank = m.rows;
       this.watchers = m.watchers;
+    }
+    if (m.t === 'maint') {
+      this.maint = m.secs === null ? null : { at: performance.now() + m.secs * 1000, note: m.note };
+      this.hud.kill(m.secs === null ? '<b class="me">維護已取消</b>，可以繼續玩' : `<b class="me">伺服器即將維護更新</b>：${m.secs} 秒後結束這場`, performance.now());
     }
     if (m.t === 'ev') for (const e of m.ev) this.onEvent(e);
     if (m.t === 'items') {
@@ -991,6 +997,11 @@ export class GameView {
     this.hud.showRank(i.is(KEYS.rank), this.rank, this.pov, this.watchers);
     // not over the loading bar: only once the map is there to play in
     this.hud.setClickPrompt(!!this.world && !i.active && !this.menuOpen && !this.hud.dropMapOpen && !this.hud.watchMapOpen && (this.watching || mine?.phase !== 'dead'));
+    if (this.maint) {
+      const left = Math.max(0, Math.ceil((this.maint.at - now) / 1000));
+      const after = this.watching ? '' : '，你這次的戰績會照常寫入';
+      this.hud.maint(`伺服器即將維護更新：<b>${left}</b> 秒後結束這場${after}${this.maint.note ? `<small>${esc(this.maint.note)}</small>` : ''}`);
+    } else this.hud.maint(null);
     if (this.watching) {
       this.hud.watchBar(this.watchLine());
       if (this.follow === null) this.nameTags(bodies);

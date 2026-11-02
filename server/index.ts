@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PORT } from '../shared/constants';
 import { createApp } from './app';
 import { LOG_FILE, log } from './log';
+import { watchMaintenance } from './maintenance';
 import { physicsReady } from './physics';
 
 // `--port` wins over PORT: the dev script pins 3200 even when a launcher sets PORT for the Vite side.
@@ -39,6 +40,9 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) {
 
 // the light props' physics engine (WebAssembly) loads first; without it rooms just have no light props
 await physicsReady.catch((err) => log(`[錯誤] 物理引擎載入失敗，輕物件停用：${String(err)}`));
+
+// the Game Hub's maintenance.txt in the game's folder: warn the room, record everyone, close it
+watchMaintenance(root, (note) => hub.setMaintenance(note));
 
 server.listen(PORT, HOST, () => {
   const lan = Object.values(os.networkInterfaces())
