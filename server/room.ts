@@ -1,5 +1,6 @@
 // The one game room: built when the first player joins, thrown away when the last one leaves (企劃 三).
-// Runs the simulation at 60 Hz and streams snapshots at 30 Hz.
+// Runs the simulation at 60 Hz and streams snapshots at 30 Hz, to the players and to those watching
+// (觀戰: they get what the players get, with the followed player's own state in place of theirs).
 
 import { SNAP_EVERY, TICK_HZ, TICK_MS } from '../shared/constants';
 import { encodeBodies, encodeProps, encodeSelf, joinSnapshot } from '../shared/net/snapshot';
@@ -20,6 +21,8 @@ export interface TickStats {
 export class Room {
   readonly game = new Game();
   readonly members = new Map<number, Session>(); // by player id
+  /** Spectators, with the player each one follows (null: the free camera). */
+  readonly watchers = new Map<Session, number | null>();
   /** The computer enemies, spawned with the room (企劃 三: the first player builds the scene). */
   readonly bots: BotDirector;
   /** Light props (null if the physics engine failed to load: the room works without them). */
@@ -71,6 +74,22 @@ export class Room {
     return p;
   }
 
+  addWatcher(s: Session): void {
+    this.watchers.set(s, null);
+    this.game.rankDirty = true; // the ranking lists who is watching
+  }
+
+  removeWatcher(s: Session): void {
+    if (this.watchers.delete(s)) this.game.rankDirty = true;
+  }
+
+  /** A spectator follows a player (only a player in the room; anything else is the free camera). */
+  follow(s: Session, id: number | null): void {
+    if (!this.watchers.has(s)) return;
+    const p = id === null ? undefined : this.game.players.get(id);
+    this.watchers.set(s, p && !p.bot ? p.id : null);
+  }
+
   player(s: Session): Player | undefined {
     return s.playerId === null ? undefined : this.game.players.get(s.playerId);
   }
@@ -89,6 +108,7 @@ export class Room {
   broadcast(msg: S2C): void {
     const data = JSON.stringify(msg);
     for (const s of this.members.values()) s.sendRaw(data);
+    for (const s of this.watchers.keys()) s.sendRaw(data);
   }
 
   /** Runs as many fixed steps as real time asks for (at most 5, so a long stall does not snowball). */
@@ -131,13 +151,14 @@ export class Room {
     if (ev.length) this.broadcast({ t: 'ev', tick: g.tick, ev });
     if (g.rankDirty) {
       g.rankDirty = false;
-      this.broadcast({ t: 'rank', rows: g.ranking().map((r) => ({ id: r.id, name: r.name, ...r.stats })) });
+      this.broadcast({ t: 'rank', rows: g.ranking().map((r) => ({ id: r.id, name: r.name, ...r.stats })), watchers: [...this.watchers.keys()].map((s) => s.name) });
     }
     if (g.tick % SNAP_EVERY === 0) {
       const bodies = encodeBodies(g);
       // moving props every snapshot, every prop that ever moved once a second (for new arrivals)
       const props = encodeProps(this.physics?.snapshot(g.tick % (SNAP_EVERY * 30) === 0) ?? []);
       for (const [id, s] of this.members) s.sendBinary(joinSnapshot(bodies, encodeSelf(g, g.players.get(id) ?? null, TICK_HZ), props));
+      for (const [s, id] of this.watchers) s.sendBinary(joinSnapshot(bodies, encodeSelf(g, id === null ? null : (g.players.get(id) ?? null), TICK_HZ), props));
     }
     const dt = performance.now() - t0;
     const c = process.cpuUsage(c0);

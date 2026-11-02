@@ -1,5 +1,5 @@
 /** Shown on the entry screen and in /healthz; bump it with package.json for each release. */
-export const VERSION = '1.0.2';
+export const VERSION = '1.1.0';
 
 /** The test machine runs this game on 3200 (confirmed by the user, 2026-10-28). */
 export const DEFAULT_PORT = 3200;
@@ -12,6 +12,8 @@ export const DT = 1 / TICK_HZ;
 export const SNAP_EVERY = 2;
 
 export const MAX_PLAYERS = 4;
+/** Spectators (觀戰) at once; they take no player place (企劃 三, 2026-11-02). */
+export const MAX_WATCHERS = 8;
 export const NAME_MIN = 2;
 export const NAME_MAX = 12;
 

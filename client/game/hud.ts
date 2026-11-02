@@ -1,6 +1,7 @@
 // The in-game screen (企劃 九): crosshair or scope, ammo, one line of rank and score, the kill feed,
 // damage shown as a red edge instead of a health bar, hit markers, and the overlays (drop map, death,
-// ranking, pause menu with settings).
+// ranking, pause menu with settings). Spectators (觀戰) also get a line of what they watch, names over
+// heads in the free camera, and a whole-map view with everyone on it.
 
 import { RULES, type WeaponId } from '../../shared/constants';
 import type { RankRow } from '../../shared/protocol';
@@ -28,6 +29,9 @@ export class Hud {
   /** Called with a picked drop point; returns why it cannot be had (the map stays open), or null. */
   private dropPick: ((x: number, z: number) => string | null) | null = null;
   private chosen: { x: number; z: number } | null = null;
+  /** The spectator's whole map: the map drawn once, and what to do with a click on it. */
+  private readonly watchBase = drawMap(DROP_PX);
+  private watchPick: ((x: number, z: number) => void) | null = null;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -45,12 +49,19 @@ export class Hud {
       <div class="pack" data-k="pack"></div>
       <div class="prompt" data-k="prompt"><span data-k="prompttext"></span><i data-k="promptbar"></i></div>
       <div class="center" data-k="center"></div>
+      <div class="tags" data-k="tags"></div>
+      <div class="watchbar" data-k="watchbar"></div>
       <div class="overlay death" data-k="death"></div>
       <div class="overlay dropmap" data-k="dropmap">
         <h2>點地圖選擇降落點</h2>
         <p class="sub">只能降落在露天處；選定後不可更改。降落中無敵，落地有 1 秒保護。</p>
         <div class="mapwrap" data-k="mapwrap"></div>
         <p class="sub" data-k="dropnote"></p>
+      </div>
+      <div class="overlay watchmap" data-k="watchmap">
+        <h2>全圖</h2>
+        <p class="sub" data-k="watchkeys"></p>
+        <div class="mapwrap"><canvas class="bigmap" data-k="watchcanvas" width="${DROP_PX}" height="${DROP_PX}"></canvas></div>
       </div>
       <div class="overlay rank" data-k="rank"></div>
       <div class="overlay menu" data-k="menu"></div>
@@ -85,6 +96,13 @@ export class Hud {
       this.el.dropnote!.textContent = '降落點已選定，空投中…';
     });
     this.el.mapwrap!.dataset.pin = '';
+
+    const watchMap = this.el.watchcanvas as HTMLCanvasElement;
+    watchMap.addEventListener('click', (e) => {
+      const r = watchMap.getBoundingClientRect();
+      const w = mapToWorld(DROP_PX, ((e.clientX - r.left) / r.width) * DROP_PX, ((e.clientY - r.top) / r.height) * DROP_PX);
+      this.watchPick?.(w.x, w.z);
+    });
   }
 
   /** Black screen over the view (the simple air drop), 0..1. */
@@ -122,10 +140,13 @@ export class Hud {
     return this.el.dropmap!.classList.contains('on');
   }
 
-  showDeath(killer: string | null, how: string, secondsLeft: number): void {
+  /** The death screen; `who` names the player watched (觀戰) when it is not the viewer's own death. */
+  showDeath(killer: string | null, how: string, secondsLeft: number, who?: string): void {
     const d = this.el.death!;
     d.classList.add('on');
-    d.innerHTML = `<div><h2>你被擊倒了</h2><p>${killer ? `擊倒者：${esc(killer)}・${how}` : esc(how)}</p><p class="big">${Math.ceil(secondsLeft)}</p><p class="sub">倒數結束後重新選擇降落點，滿血重生</p></div>`;
+    const title = who ? `${esc(who)} 被擊倒了` : '你被擊倒了';
+    const sub = who ? '倒數結束後他會重新選擇降落點' : '倒數結束後重新選擇降落點，滿血重生';
+    d.innerHTML = `<div><h2>${title}</h2><p>${killer ? `擊倒者：${esc(killer)}・${how}` : esc(how)}</p><p class="big">${Math.ceil(secondsLeft)}</p><p class="sub">${sub}</p></div>`;
   }
 
   hideDeath(): void {
@@ -137,7 +158,7 @@ export class Hud {
     this.el.click!.classList.toggle('on', on);
   }
 
-  showRank(on: boolean, rows: RankRow[], me: number | null): void {
+  showRank(on: boolean, rows: RankRow[], me: number | null, watchers: string[] = []): void {
     const r = this.el.rank!;
     r.classList.toggle('on', on);
     if (!on) return;
@@ -146,11 +167,80 @@ export class Hud {
         (x, i) =>
           `<tr class="${x.id === me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(x.name)}</td><td>${x.score}</td><td>${x.kills}</td><td>${x.botKills}</td><td>${x.deaths}</td><td>${x.headshots}</td></tr>`,
       )
-      .join('')}</table></div>`;
+      .join('')}</table>${watchers.length ? `<p class="sub watchers">觀戰中：${watchers.map(esc).join('、')}</p>` : ''}</div>`;
+  }
+
+  // ---- watching (觀戰) ------------------------------------------------------------------------
+
+  /** The line at the top saying who is watched and the keys (null: not watching). */
+  watchBar(html: string | null): void {
+    const b = this.el.watchbar!;
+    b.style.display = html ? 'block' : 'none';
+    if (html && b.innerHTML !== html) b.innerHTML = html;
+  }
+
+  /** Names over heads, at screen positions in pixels (the free camera). */
+  tags(list: { x: number; y: number; text: string; bot: boolean }[]): void {
+    this.el.tags!.innerHTML = list.map((t) => `<span class="${t.bot ? 'bot' : ''}" style="left:${t.x.toFixed(0)}px;top:${t.y.toFixed(0)}px">${esc(t.text)}</span>`).join('');
+  }
+
+  /** The whole map with everyone on it; a click on it calls `onPick` with the place. */
+  showWatchMap(on: boolean, keys = '', onPick: ((x: number, z: number) => void) | null = null): void {
+    this.watchPick = on ? onPick : null;
+    this.el.watchkeys!.textContent = keys;
+    this.el.watchmap!.classList.toggle('on', on);
+  }
+
+  get watchMapOpen(): boolean {
+    return this.el.watchmap!.classList.contains('on');
+  }
+
+  /** Redraws the whole map: players (named), computer enemies, the crate, and the camera. */
+  drawWatchMap(bodies: { x: number; z: number; name: string; bot: boolean; followed: boolean }[], crate: { x: number; z: number } | null, cam: { x: number; z: number; yaw: number }): void {
+    const g = (this.el.watchcanvas as HTMLCanvasElement).getContext('2d')!;
+    g.drawImage(this.watchBase, 0, 0);
+    if (crate) {
+      const { u, v } = worldToMap(DROP_PX, crate.x, crate.z);
+      g.fillStyle = '#78c8ff';
+      g.strokeStyle = '#1b1b1b';
+      g.fillRect(u - 6, v - 6, 12, 12);
+      g.strokeRect(u - 6, v - 6, 12, 12);
+    }
+    g.font = '13px system-ui, sans-serif';
+    g.textAlign = 'center';
+    for (const b of bodies) {
+      const { u, v } = worldToMap(DROP_PX, b.x, b.z);
+      g.fillStyle = b.bot ? '#e0533f' : b.followed ? '#ffe27a' : '#f2f2f2';
+      g.strokeStyle = '#1b1b1b';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(u, v, b.bot ? 4 : 6, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      if (b.bot) continue;
+      g.lineWidth = 3;
+      g.strokeText(b.name, u, v - 10);
+      g.fillText(b.name, u, v - 10);
+    }
+    // the camera: a hollow arrow the way it looks
+    const { u, v } = worldToMap(DROP_PX, cam.x, cam.z);
+    g.save();
+    g.translate(u, v);
+    g.rotate(-cam.yaw);
+    g.strokeStyle = '#ffe27a';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(0, -10);
+    g.lineTo(7, 7);
+    g.lineTo(0, 3);
+    g.lineTo(-7, 7);
+    g.closePath();
+    g.stroke();
+    g.restore();
   }
 
   /** Pause menu with settings; `onChange` saves, `onLeave` exits the game. */
-  showMenu(on: boolean, s: Settings, onChange: (s: Settings) => void, onResume: () => void, onLeave: () => void): void {
+  showMenu(on: boolean, s: Settings, onChange: (s: Settings) => void, onResume: () => void, onLeave: () => void, leaveLabel = '離開遊戲（分數寫入戰績）'): void {
     const m = this.el.menu!;
     m.classList.toggle('on', on);
     if (!on) return;
@@ -167,7 +257,7 @@ export class Hud {
       <details class="keymap"><summary>按鍵設定（點按鍵後按下新的鍵）</summary><div data-k="keymap"></div><button data-a="resetkeys">恢復預設按鍵</button></details>
       <label>畫質 <select data-s="quality"><option value="auto">自動</option><option value="low">低</option><option value="mid">中</option><option value="high">高</option></select></label>
       <p class="sub">畫質在下次進入遊戲時生效。</p>
-      <div class="buttons"><button data-a="resume">繼續</button><button data-a="leave" class="danger">離開遊戲（分數寫入戰績）</button></div>
+      <div class="buttons"><button data-a="resume">繼續</button><button data-a="leave" class="danger">${leaveLabel}</button></div>
     </div>`;
     for (const sel of m.querySelectorAll<HTMLSelectElement>('select')) sel.value = String(s[sel.dataset.s as 'dropAnim' | 'quality']);
     const show = () => {

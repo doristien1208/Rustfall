@@ -1,16 +1,19 @@
 // One stay in the game room: renders the world from the player's eyes, predicts the player's own
 // moves and shots, draws everyone else from server snapshots (interpolated a little in the past), and
-// runs the overlays (drop map, death, ranking, pause menu).
+// runs the overlays (drop map, death, ranking, pause menu). A spectator (觀戰) gets the same view without
+// a player of its own: through a player's eyes (from the snapshots, with that player's own state the
+// server sends along), or from a free camera that flies through walls.
 
 import * as THREE from 'three';
 import { DT, RULES, TICK_HZ, type WeaponId } from '../../shared/constants';
 import type { Vec3 } from '../../shared/map/geom';
-import type { BodySnap, Snapshot } from '../../shared/net/snapshot';
+import { MAP_HALF } from '../../shared/map/layout';
+import type { BodySnap, SelfSnap, Snapshot } from '../../shared/net/snapshot';
 import { EXPLOSIVES, LIGHT_PROPS } from '../../shared/map/items';
 import { BIT, WEAPON_CODE, type PackedInput, type RankRow, type S2C } from '../../shared/protocol';
 import { rayWorld } from '../../shared/sim/collide';
 import { DROP_NUDGE, isSprinting, landingSpot, maxHp, type GameEvent, type ItemKind, type ItemState, type KillCause, type PlayerInput } from '../../shared/sim/game';
-import { eyeOf, lookDir } from '../../shared/sim/move';
+import { basis, eyeOf, lookDir } from '../../shared/sim/move';
 import { spreadDir, spreadOf } from '../../shared/sim/weapons';
 import type { Net } from '../net';
 import { saveSettings, type Settings } from '../settings';
@@ -40,6 +43,9 @@ const markAngle = (d: number) => Math.atan((dropAt(d) - d * Math.tan(ZERO)) / d)
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+/** The spectator's free camera (上帝模式): flying speed (three times with the sprint key) and height limits, m. */
+const FLY = { speed: 12, fast: 3, low: 0.5, high: 80 } as const;
 const CAUSE_NAME: Record<KillCause, string> = { pistol: RULES.weapons.pistol.name, sniper: RULES.weapons.sniper.name, blast: '爆炸', fire: '燃燒' };
 
 /** What an item on the ground is called in the prompts. */
@@ -140,6 +146,20 @@ export class GameView {
   /** When each light prop was last seen moving (a prop that starts moving makes a knock). */
   private readonly propMoved = new Map<number, number>();
   private kit: FigureKit | null = null;
+  /** Watching (觀戰): the player followed (null: the free camera) and that player's own state. */
+  private follow: number | null = null;
+  private watched: SelfSnap | null = null;
+  /** The free camera's place and turn. */
+  private cam = { x: 0, y: 40, z: 60, yaw: 0, pitch: -0.5 };
+  /** Whether a player has been picked to follow yet (the first snapshot picks one). */
+  private watchStarted = false;
+  /** Eye height as drawn for the followed player (eases between standing and crouching). */
+  private eyeH: number = RULES.move.standEye;
+  /** Names of those watching, from the ranking. */
+  private watchers: string[] = [];
+  /** Who last knocked down each player, and how (a spectator may follow someone already down). */
+  private readonly lastKill = new Map<number, { name: string; how: string }>();
+  private readonly tagAt = new THREE.Vector3();
   private readonly preset;
   private readonly governor: FrameGovernor;
 
@@ -149,6 +169,8 @@ export class GameView {
     private readonly me: number,
     private readonly settings: Settings,
     private readonly onExit: () => void,
+    /** Watching (觀戰): no player of its own (`me` is -1). */
+    readonly watching = false,
   ) {
     const canvas = document.createElement('canvas');
     canvas.className = 'game';
@@ -170,10 +192,10 @@ export class GameView {
     void this.load();
     this.input = new Input(canvas, new URLSearchParams(location.search).has('free'));
     canvas.addEventListener('click', () => {
-      if (!this.hud.dropMapOpen && !this.menuOpen) this.input.lock();
+      if (!this.hud.dropMapOpen && !this.hud.watchMapOpen && !this.menuOpen) this.input.lock();
     });
     this.input.onLockChange = (locked) => {
-      if (!locked && !this.hud.dropMapOpen && !this.disposed) this.openMenu(true);
+      if (!locked && !this.hud.dropMapOpen && !this.hud.watchMapOpen && !this.disposed) this.openMenu(true);
       if (locked) this.openMenu(false);
     };
     net.onSnapshot = (s, at) => this.onSnapshot(s, at);
@@ -234,8 +256,16 @@ export class GameView {
 
   // ---- network --------------------------------------------------------------------------------
 
+  /** Whose eyes the view is: the player's own, the followed player's, or nobody's (-1: the free camera). */
+  private get pov(): number {
+    return this.watching ? (this.follow ?? -1) : this.me;
+  }
+
   onMessage(m: S2C): void {
-    if (m.t === 'rank') this.rank = m.rows;
+    if (m.t === 'rank') {
+      this.rank = m.rows;
+      this.watchers = m.watchers;
+    }
     if (m.t === 'ev') for (const e of m.ev) this.onEvent(e);
     if (m.t === 'items') {
       for (const i of m.gone) this.blownUp(i);
@@ -325,7 +355,7 @@ export class GameView {
   private drawGuards(bodies: BodySnap[]): void {
     for (const b of bodies) {
       let g = this.guards.get(b.id);
-      const on = b.id !== this.me && b.phase === 'alive' && b.guard > 0;
+      const on = b.id !== this.pov && b.phase === 'alive' && b.guard > 0;
       if (on && !g) {
         g = new THREE.Mesh(GUARD_GEO, GUARD_MAT);
         this.guards.set(b.id, g);
@@ -352,6 +382,11 @@ export class GameView {
     switch (e.e) {
       case 'shot': {
         if (e.id === this.me) break; // drawn already when fired
+        if (e.id === this.pov) {
+          // watching through the shooter's eyes: the gun on screen fires
+          this.firstPersonShot(e.w, e.o, e.d);
+          break;
+        }
         const fig = this.figures.get(e.id);
         fig?.fire();
         // drawn from the gun in the figure's hands; the path itself starts at the eye (e.o)
@@ -383,7 +418,7 @@ export class GameView {
       case 'landed': {
         const b = this.snaps.at(-1)?.bodies.find((x) => x.id === e.id);
         if (b) this.fx.landing({ x: b.x, y: 0, z: b.z });
-        if (b) this.sound?.play('impact_body', e.id === this.me ? { volume: 0.7, rate: 0.7 } : { at: { x: b.x, y: 0.3, z: b.z }, volume: 0.8, rate: 0.7, ref: 5 });
+        if (b) this.sound?.play('impact_body', e.id === this.pov ? { volume: 0.7, rate: 0.7 } : { at: { x: b.x, y: 0.3, z: b.z }, volume: 0.8, rate: 0.7, ref: 5 });
         break;
       }
       case 'item':
@@ -396,19 +431,19 @@ export class GameView {
       case 'guard': {
         const b = this.snaps.at(-1)?.bodies.find((x) => x.id === e.id);
         const at = b ? { x: b.x, y: b.y + 1.2, z: b.z } : null;
-        const where = e.id === this.me || !at ? {} : { at, ref: 4 };
+        const where = e.id === this.pov || !at ? {} : { at, ref: 4 };
         // switched on: a rising hum; a bullet stopped: a hard ring
         if (e.left === RULES.shield.hits) this.sound?.play('whoosh', { ...where, volume: 0.6, rate: 1.8 });
         else this.sound?.play('impact_metal', { ...where, volume: 0.8, rate: 1.4 });
         break;
       }
       case 'hit':
-        if (e.by === this.me) {
+        if (e.by === this.pov) {
           this.hud.hit(e.zone === 'head', now);
           this.sound?.tick(e.zone === 'head');
         }
-        if (e.to === this.me) this.sound?.play('impact_body', { volume: 0.6 });
-        if (e.to === this.me) {
+        if (e.to === this.pov) this.sound?.play('impact_body', { volume: 0.6 });
+        if (e.to === this.pov) {
           const me = this.myBody();
           if (me) {
             const a = Math.atan2(-(e.from.x - me.x), -(e.from.z - me.z)) - this.yaw;
@@ -420,8 +455,9 @@ export class GameView {
         const killer = this.nameOf(e.by);
         const victim = this.nameOf(e.to);
         const how = e.w === 'blast' || e.w === 'fire' ? `${CAUSE_NAME[e.w]}・${e.dist} 公尺` : `${CAUSE_NAME[e.w]}・${ZONE_NAME[e.zone]}・${e.dist} 公尺`;
-        this.hud.kill(`<b class="${e.by === this.me ? 'me' : ''}">${esc(killer)}</b> <span class="w">[${how}]</span> <b class="${e.to === this.me ? 'me' : ''}">${esc(victim)}</b>`, now);
-        if (e.to === this.me) this.killedBy = { name: killer, how };
+        this.hud.kill(`<b class="${e.by === this.pov ? 'me' : ''}">${esc(killer)}</b> <span class="w">[${how}]</span> <b class="${e.to === this.pov ? 'me' : ''}">${esc(victim)}</b>`, now);
+        if (e.to === this.pov) this.killedBy = { name: killer, how };
+        this.lastKill.set(e.to, { name: killer, how });
         break;
       }
       default:
@@ -459,6 +495,10 @@ export class GameView {
     }
     this.snaps.push(s);
     if (this.snaps.length > 40) this.snaps.shift();
+    if (this.watching) {
+      this.watchSnapshot(s);
+      return;
+    }
     const body = s.bodies.find((b) => b.id === this.me);
     if (!s.self || !body) return;
     // a reloaded page resumes the same player: continue numbering inputs after what the server has seen
@@ -501,8 +541,159 @@ export class GameView {
     this.lastPhase = phase;
   }
 
+  /** The body whose eyes the view is (the player's own, or the one watched). */
   private myBody(): BodySnap | undefined {
-    return this.snaps.at(-1)?.bodies.find((b) => b.id === this.me);
+    return this.snaps.at(-1)?.bodies.find((b) => b.id === this.pov);
+  }
+
+  // ---- watching (觀戰) ------------------------------------------------------------------------
+
+  /** After each snapshot: the followed player's own state, someone to follow, the death screen. */
+  private watchSnapshot(s: Snapshot): void {
+    const humans = s.bodies.filter((b) => !b.bot);
+    if (!this.watchStarted) {
+      if (!humans.length) return;
+      this.watchStarted = true;
+      this.setFollow(humans[0]!.id);
+    } else if (this.follow !== null && !humans.some((b) => b.id === this.follow)) {
+      // the followed player left: the next one
+      this.setFollow(humans.find((b) => b.id > this.follow!)?.id ?? humans[0]?.id ?? null);
+    }
+    this.watched = s.self && s.self.id === this.follow ? s.self : null;
+    const b = humans.find((x) => x.id === this.follow);
+    const respawnIn = this.watched?.respawnIn ?? 0;
+    if (b?.phase === 'dead' && respawnIn > 0) this.hud.showDeath(this.killedBy?.name ?? null, this.killedBy?.how ?? '', respawnIn, this.nameOf(b.id));
+    else this.hud.hideDeath();
+  }
+
+  /** Follows a player (null: the free camera) and tells the server whose own state to send. */
+  private setFollow(id: number | null): void {
+    if (id === this.follow) return;
+    this.follow = id;
+    this.watched = null;
+    this.killedBy = id === null ? null : (this.lastKill.get(id) ?? null);
+    this.eyeH = RULES.move.standEye;
+    this.lastPhase2 = '';
+    this.wasReloading = false;
+    this.hud.hideDeath();
+    if (id !== null) this.hud.tags([]);
+    this.net.send({ t: 'follow', id });
+  }
+
+  /** The connection came back: the server has to be told again whom this spectator follows. */
+  rewatch(): void {
+    this.net.send({ t: 'follow', id: this.follow });
+  }
+
+  /** The players in the room, in a fixed order (for stepping through them). */
+  private humans(): BodySnap[] {
+    return (this.snaps.at(-1)?.bodies ?? []).filter((b) => !b.bot).sort((a, b) => a.id - b.id);
+  }
+
+  /** The player nearest the camera (one choosing a drop point last), or null if there is none. */
+  private nearestHuman(): number | null {
+    const c = this.camera.position;
+    const list = this.humans().map((b) => ({ id: b.id, d: b.phase === 'waiting' ? Infinity : Math.hypot(b.x - c.x, b.z - c.z) }));
+    list.sort((a, b) => a.d - b.d);
+    return list[0]?.id ?? null;
+  }
+
+  /** Keys and mouse while watching: step through players, switch view, the map, fly the free camera. */
+  private watchControls(mx: number, my: number, dt: number): void {
+    const i = this.input;
+    if (i.takePressed(KEYS.watchView) && (i.active || this.hud.watchMapOpen)) {
+      if (this.follow === null) this.setFollow(this.nearestHuman());
+      else {
+        // into the free camera from where the view is now
+        const c = this.camera.position;
+        this.cam = { x: c.x, y: clamp(c.y, FLY.low, FLY.high), z: c.z, yaw: this.yaw, pitch: this.pitch };
+        this.setFollow(null);
+      }
+    }
+    if (i.takePressed(KEYS.watchMap) && (i.active || this.hud.watchMapOpen)) this.watchMap(!this.hud.watchMapOpen);
+    if (this.hud.watchMapOpen && i.takePressed('Escape')) this.watchMap(false);
+    // left click: the next player; right click: the one before
+    const step = i.takeClicks() - i.takeRightClicks();
+    if (step && this.follow !== null) {
+      const list = this.humans();
+      const at = list.findIndex((b) => b.id === this.follow);
+      const next = list[(at + (step > 0 ? 1 : -1) + list.length) % list.length];
+      if (next) this.setFollow(next.id);
+    }
+    i.takeWheel();
+    if (this.follow !== null || !i.active) return;
+    // the free camera: the mouse turns it, the movement keys fly it where it looks
+    const sens = BASE_SENS * this.settings.sens;
+    const c = this.cam;
+    c.yaw -= mx * sens;
+    c.pitch = clamp(c.pitch - my * sens, -1.5, 1.5);
+    const f = (i.is(KEYS.forward) ? 1 : 0) - (i.is(KEYS.back) ? 1 : 0);
+    const r = (i.is(KEYS.right) ? 1 : 0) - (i.is(KEYS.left) ? 1 : 0);
+    const u = (i.is(KEYS.jump) ? 1 : 0) - (i.is(KEYS.crouch) ? 1 : 0);
+    const v = FLY.speed * (i.is(KEYS.sprint) ? FLY.fast : 1) * dt;
+    const d = lookDir(c.yaw, c.pitch);
+    const side = basis(c.yaw);
+    c.x = clamp(c.x + (d.x * f + side.rx * r) * v, -MAP_HALF, MAP_HALF);
+    c.z = clamp(c.z + (d.z * f + side.rz * r) * v, -MAP_HALF, MAP_HALF);
+    c.y = clamp(c.y + (d.y * f + u) * v, FLY.low, FLY.high);
+  }
+
+  /** Opens or closes the spectator's whole map; a click on it flies the free camera there. */
+  private watchMap(on: boolean): void {
+    if (on) {
+      this.input.takePressed('Escape'); // a stale press would close it at once
+      this.hud.showWatchMap(true, `點一下，上帝模式的鏡頭就飛過去・${keyLabel(KEYS.watchMap)} 或 Esc 關閉`, (x, z) => {
+        // above the spot and a little south of it, looking down at it
+        this.cam = { x, y: 35, z: Math.min(MAP_HALF, z + 30), yaw: 0, pitch: -Math.atan2(35, 30) };
+        this.setFollow(null);
+        this.watchMap(false);
+      });
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else {
+      this.hud.showWatchMap(false);
+      this.input.lock();
+    }
+  }
+
+  /** The spectator's view for this frame: eye position, and the turn in yaw/pitch (null: the slow look over the city). */
+  private watchEye(b: BodySnap | undefined, dt: number): Vec3 | null {
+    if (this.follow === null) {
+      this.yaw = this.cam.yaw;
+      this.pitch = this.cam.pitch;
+      return { x: this.cam.x, y: this.cam.y, z: this.cam.z };
+    }
+    if (!b || b.phase === 'waiting') return null;
+    const target = b.phase === 'dead' ? 0.6 : b.phase === 'alive' && b.crouch ? RULES.move.crouchEye : RULES.move.standEye;
+    this.eyeH += (target - this.eyeH) * (1 - Math.exp(-dt * 14));
+    this.yaw = b.yaw;
+    this.pitch = b.pitch;
+    return { x: b.x, y: b.y + this.eyeH, z: b.z };
+  }
+
+  /** The line at the top while watching: who, and the keys. */
+  private watchLine(): string {
+    const k = (code: string) => `<kbd>${esc(keyLabel(code))}</kbd>`;
+    if (this.follow === null) {
+      return `<b>觀戰・上帝模式</b>　${k(KEYS.forward)}${k(KEYS.left)}${k(KEYS.back)}${k(KEYS.right)} 飛行・${k(KEYS.jump)}／${k(KEYS.crouch)} 上下・${k(KEYS.sprint)} 加速・${k(KEYS.watchView)} 跟隨最近的玩家・${k(KEYS.watchMap)} 全圖・<kbd>Esc</kbd> 選單`;
+    }
+    const at = this.rank.findIndex((r) => r.id === this.follow);
+    const row = this.rank[at];
+    const score = row ? `（第 ${at + 1} 名・${row.score} 分）` : '';
+    return `<b>觀戰・${esc(this.nameOf(this.follow))}</b>${score}　滑鼠左／右鍵 換人・${k(KEYS.watchView)} 上帝模式・${k(KEYS.watchMap)} 全圖・<kbd>Esc</kbd> 選單`;
+  }
+
+  /** Names over everyone's head in the free camera (on screen, in front of the camera). */
+  private nameTags(bodies: BodySnap[]): void {
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    const list: { x: number; y: number; text: string; bot: boolean }[] = [];
+    for (const b of bodies) {
+      if (b.phase !== 'alive' && b.phase !== 'dropping') continue;
+      const v = this.tagAt.set(b.x, b.y + (b.crouch ? 1.5 : 2.05), b.z).project(this.camera);
+      if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
+      list.push({ x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, text: this.nameOf(b.id), bot: b.bot });
+    }
+    this.hud.tags(list);
   }
 
   // ---- input --------------------------------------------------------------------------------
@@ -518,6 +709,7 @@ export class GameView {
         this.net.send({ t: 'leave' });
         this.onExit();
       },
+      this.watching ? '離開觀戰' : undefined,
     );
   }
 
@@ -630,54 +822,61 @@ export class GameView {
     this.last = now;
     this.frameNo++;
     const i = this.input;
-
-    // look
     const [mx, my] = i.takeMouse();
-    const scopedK = this.zoom > 0.5 ? (1 / SCOPE_ZOOM) * this.settings.scopeSens : 1;
-    const sens = BASE_SENS * this.settings.sens * scopedK;
-    this.yaw -= mx * sens;
-    this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - my * sens));
+    const renderTick = this.playback.at(now);
 
-    // edge actions
-    if (i.takePressed(KEYS.pistol)) this.wantWeapon = 'pistol';
-    if (i.takePressed(KEYS.sniper)) this.wantWeapon = 'sniper';
-    // the wheel: the other gun; with the use key held, the next item slot instead (and letting go then
-    // uses nothing); a tap of the use key uses the selected item (the user's request, 2026-10-30)
-    const wheel = i.takeWheel();
-    if (i.takePressed(KEYS.use)) this.useTurned = false;
-    if (wheel && i.is(KEYS.use)) {
-      const w = this.predict.weapons;
-      if (w && w.items.length > 1) this.wantSlot = (w.sel + (wheel > 0 ? 1 : w.items.length - 1)) % w.items.length;
-      this.useTurned = true;
-    } else if (wheel) this.wantWeapon = (this.wantWeapon ?? this.predict.weapons?.cur ?? 'pistol') === 'pistol' ? 'sniper' : 'pistol';
-    if (i.takeReleased(KEYS.use) && !this.useTurned) this.usePressed = true;
-    if (i.takePressed(KEYS.reload)) this.reloadPressed = true;
+    if (this.watching) this.watchControls(mx, my, dt);
+    else {
+      // look
+      const scopedK = this.zoom > 0.5 ? (1 / SCOPE_ZOOM) * this.settings.scopeSens : 1;
+      const sens = BASE_SENS * this.settings.sens * scopedK;
+      this.yaw -= mx * sens;
+      this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - my * sens));
+
+      // edge actions
+      if (i.takePressed(KEYS.pistol)) this.wantWeapon = 'pistol';
+      if (i.takePressed(KEYS.sniper)) this.wantWeapon = 'sniper';
+      // the wheel: the other gun; with the use key held, the next item slot instead (and letting go then
+      // uses nothing); a tap of the use key uses the selected item (the user's request, 2026-10-30)
+      const wheel = i.takeWheel();
+      if (i.takePressed(KEYS.use)) this.useTurned = false;
+      if (wheel && i.is(KEYS.use)) {
+        const w = this.predict.weapons;
+        if (w && w.items.length > 1) this.wantSlot = (w.sel + (wheel > 0 ? 1 : w.items.length - 1)) % w.items.length;
+        this.useTurned = true;
+      } else if (wheel) this.wantWeapon = (this.wantWeapon ?? this.predict.weapons?.cur ?? 'pistol') === 'pistol' ? 'sniper' : 'pistol';
+      if (i.takeReleased(KEYS.use) && !this.useTurned) this.usePressed = true;
+      if (i.takePressed(KEYS.reload)) this.reloadPressed = true;
+
+      // fixed steps: predict and send
+      this.acc += dt;
+      const batch: PackedInput[] = [];
+      let steps = 0;
+      while (this.acc >= DT && steps < 6) {
+        this.acc -= DT;
+        steps++;
+        const inp = this.buildInput(renderTick);
+        if (this.predict.active) {
+          const r = this.predict.step(inp);
+          if (r.fired && inp.fire && this.predict.move) this.localShot(r.weapon as WeaponId, inp.fire);
+        }
+        batch.push(this.pack(inp));
+        if (this.wantWeapon && this.predict.weapons?.cur === this.wantWeapon) this.wantWeapon = null;
+      }
+      if (steps === 6) this.acc = 0;
+      if (batch.length) this.net.send({ t: 'in', i: batch });
+    }
     if (i.free && i.takePressed('Escape')) this.openMenu(!this.menuOpen); // test mode has no pointer lock to lose
 
-    // fixed steps: predict and send
-    const renderTick = this.playback.at(now);
-    this.acc += dt;
-    const batch: PackedInput[] = [];
-    let steps = 0;
-    while (this.acc >= DT && steps < 6) {
-      this.acc -= DT;
-      steps++;
-      const inp = this.buildInput(renderTick);
-      if (this.predict.active) {
-        const r = this.predict.step(inp);
-        if (r.fired && inp.fire && this.predict.move) this.localShot(r.weapon as WeaponId, inp.fire);
-      }
-      batch.push(this.pack(inp));
-      if (this.wantWeapon && this.predict.weapons?.cur === this.wantWeapon) this.wantWeapon = null;
-    }
-    if (steps === 6) this.acc = 0;
-    if (batch.length) this.net.send({ t: 'in', i: batch });
-
-    // others, drawn a little in the past
+    // others, drawn a little in the past (not the one whose eyes the view is)
     const bodies = this.interpolated(renderTick);
     for (const b of bodies) {
-      if (b.id === this.me || !this.kit) continue;
+      if (!this.kit) break;
       let f = this.figures.get(b.id);
+      if (b.id === this.pov) {
+        if (f) f.root.visible = false;
+        continue;
+      }
       if (!f) {
         f = this.kit.make(b.bot);
         this.figures.set(b.id, f);
@@ -694,11 +893,12 @@ export class GameView {
     this.drawGuards(bodies);
     this.animateItems(renderTick, dt);
 
-    // own camera
-    const mine = bodies.find((b) => b.id === this.me);
+    // the camera: the player's own eyes, the followed player's, or the free camera
+    const mine = bodies.find((b) => b.id === this.pov);
     const p = this.predict;
     let eye: Vec3 | null = null;
-    if (p.active && p.move) {
+    if (this.watching) eye = this.watchEye(mine, dt);
+    else if (p.active && p.move) {
       const k = this.acc / DT;
       eye = { x: lerp(p.prev.x, p.move.x, k), y: lerp(p.prev.y, p.move.y, k) + eyeOf(p.move), z: lerp(p.prev.z, p.move.z, k) };
     } else if (mine && (mine.phase === 'dropping' || mine.phase === 'dead')) {
@@ -706,7 +906,7 @@ export class GameView {
     }
     if (eye) this.camera.position.set(eye.x, eye.y, eye.z);
     else {
-      // waiting to drop: a slow look over the city
+      // waiting to drop (or watching someone choose): a slow look over the city
       const t = now / 20000;
       this.camera.position.set(Math.cos(t) * 140, 90, Math.sin(t) * 140);
       this.camera.lookAt(0, 0, 0);
@@ -714,10 +914,19 @@ export class GameView {
     const sw = this.sway();
     if (eye) this.camera.rotation.set(this.pitch + (sw.view ? sw.pitch : 0), this.yaw + (sw.view ? sw.yaw : 0), 0);
 
+    // what the eyes hold: the player's predicted state, or the followed player's from the server
+    const following = this.watching && this.follow !== null && !!mine;
+    const live = this.watching ? following && mine!.phase === 'alive' : p.active;
+    const w = this.watching ? (following ? (this.watched?.weapons ?? null) : null) : p.weapons;
+    const m = this.watching ? (following ? (this.watched?.move ?? null) : null) : p.move;
+    const scopedNow = this.watching ? live && !!mine?.scoped : p.active && p.scoped;
+    const reloading = this.watching ? live && !!mine?.reloading : !!w && w.reload > 0;
+    const weapon: WeaponId = (this.watching ? mine?.weapon : w?.cur) ?? 'pistol';
+    const speed = m ? Math.hypot(m.vx, m.vz) : 0;
+
     // field of view: settings are horizontal degrees; scoping zooms in 4× over 0.15 s
-    const scoped = p.active && p.scoped;
-    this.zoom = Math.max(0, Math.min(1, this.zoom + (scoped ? dt : -dt) / 0.15));
-    const sprinting = this.settings.sprintFov && i.is(KEYS.sprint) && i.is(KEYS.forward) ? 1.06 : 1;
+    this.zoom = Math.max(0, Math.min(1, this.zoom + (scopedNow ? dt : -dt) / 0.15));
+    const sprinting = !this.watching && this.settings.sprintFov && i.is(KEYS.sprint) && i.is(KEYS.forward) ? 1.06 : 1;
     const hfov = (this.settings.fov * Math.PI) / 180;
     const tanH = (Math.tan(hfov / 2) * sprinting) / (1 + (SCOPE_ZOOM - 1) * this.zoom);
     const vfov = (2 * Math.atan(tanH / this.camera.aspect) * 180) / Math.PI;
@@ -727,14 +936,13 @@ export class GameView {
     }
 
     // gun, effects
-    const w = p.weapons;
     this.view.update(dt, {
-      weapon: (w?.cur ?? 'pistol') as WeaponId,
+      weapon,
       scoped: this.zoom > 0.6,
-      lowered: !!w && (w.reload > 0 || w.switching > 0),
-      reloading: !!w && w.reload > 0,
-      visible: p.active,
-      moving: p.move ? Math.min(1, Math.hypot(p.move.vx, p.move.vz) / RULES.move.sprint) * (p.move.ground ? 1 : 0) : 0,
+      lowered: reloading || (!!w && w.switching > 0),
+      reloading,
+      visible: live,
+      moving: m ? Math.min(1, speed / RULES.move.sprint) * (m.ground ? 1 : 0) : 0,
       aspect: this.camera.aspect,
       fov: 55,
       // the pistol's drift moves the gun (the view stays still)
@@ -748,28 +956,29 @@ export class GameView {
     const myRank = this.rank.findIndex((r) => r.id === this.me);
     const rankRow = this.rank[myRank];
     const width = this.container.clientWidth;
-    const m = p.move;
-    const sprint = !!m && isSprinting(m, i.active && i.is(KEYS.sprint) && i.is(KEYS.forward) && !p.scoped);
-    const spread = w && m ? spreadOf(w, { moving: Math.hypot(m.vx, m.vz) > 0.5, sprint, air: !m.ground, crouch: m.crouch, scoped: p.scoped }) : 0;
+    // a watched player's sprint is told from the speed (the keys are not known)
+    const sprint = !!m && (this.watching ? m.ground && speed > RULES.move.walk + 0.5 : isSprinting(m, i.active && i.is(KEYS.sprint) && i.is(KEYS.forward) && !p.scoped));
+    const spread = w && m ? spreadOf(w, { moving: speed > 0.5, sprint, air: !m.ground, crouch: m.crouch, scoped: scopedNow }) : 0;
     const spreadPx = (Math.tan((spread * Math.PI) / 180) / tanH) * (width / 2);
     let center = '';
-    if (mine?.phase === 'dropping') center = '空投中…';
+    if (this.watching && following && (mine!.phase === 'waiting' || (mine!.phase === 'dead' && (this.watched?.respawnIn ?? 1) <= 0))) center = `${this.nameOf(mine!.id)} 正在選擇降落點…`;
+    else if (mine?.phase === 'dropping') center = '空投中…';
     else if (mine?.shield) center = '降落保護中';
     // simple air drop (企劃 九, comfort option): fade out for the fall, fade in on landing
-    const simpleDrop = this.settings.dropAnim === 'simple' && mine?.phase === 'dropping';
+    const simpleDrop = !this.watching && this.settings.dropAnim === 'simple' && mine?.phase === 'dropping';
     this.fade = Math.max(0, Math.min(1, this.fade + (simpleDrop ? dt : -dt) / 0.35));
     this.hud.fade(this.fade);
     this.hud.frame(now, {
       hp: mine?.hp ?? RULES.hp,
-      weapon: p.active && w ? w.cur : null,
-      ammo: w ? w.ammo[w.cur] : 0,
-      reloading: !!w && w.reload > 0,
+      weapon: live && w ? weapon : null,
+      ammo: w ? w.ammo[weapon] : 0,
+      reloading,
       scoped: this.zoom > 0.6,
       spreadPx,
       // the pistol's drift, in pixels from the centre (yaw left and pitch up move it left and up)
       crossX: sw.view ? 0 : (-Math.tan(sw.yaw) / tanH) * (width / 2),
       crossY: sw.view ? 0 : (-Math.tan(sw.pitch) / (tanH / this.camera.aspect)) * (this.container.clientHeight / 2),
-      rankText: rankRow ? `第 ${myRank + 1} 名・${rankRow.score} 分` : '',
+      rankText: !this.watching && rankRow ? `第 ${myRank + 1} 名・${rankRow.score} 分` : '',
       center,
       items: Array.from({ length: RULES.slots }, (_, k) => w?.items[k] ?? null),
       sel: w?.sel ?? 0,
@@ -779,22 +988,42 @@ export class GameView {
       prompt: this.prompt(),
       marks: this.scopeMarks(),
     });
-    this.hud.showRank(i.is(KEYS.rank), this.rank, this.me);
+    this.hud.showRank(i.is(KEYS.rank), this.rank, this.pov, this.watchers);
     // not over the loading bar: only once the map is there to play in
-    this.hud.setClickPrompt(!!this.world && !i.active && !this.menuOpen && !this.hud.dropMapOpen && mine?.phase !== 'dead');
+    this.hud.setClickPrompt(!!this.world && !i.active && !this.menuOpen && !this.hud.dropMapOpen && !this.hud.watchMapOpen && (this.watching || mine?.phase !== 'dead'));
+    if (this.watching) {
+      this.hud.watchBar(this.watchLine());
+      if (this.follow === null) this.nameTags(bodies);
+    }
     if (this.frameNo % 4 === 0) {
-      const pos = p.move ?? (mine && mine.phase !== 'waiting' ? mine : null);
-      this.minimap.draw(pos ? { x: pos.x, z: pos.z, yaw: this.yaw } : null, this.crate());
+      if (this.watching) {
+        // the free camera's minimap shows everyone; a followed player's only that player
+        const free = this.follow === null;
+        const pos = free ? this.cam : following && mine!.phase !== 'waiting' ? mine! : null;
+        const shown = bodies.filter((b) => b.phase === 'alive' || b.phase === 'dropping');
+        this.minimap.draw(pos ? { x: pos.x, z: pos.z, yaw: this.yaw } : null, this.crate(), free ? shown : []);
+        if (this.hud.watchMapOpen) {
+          const c = this.camera.position;
+          this.hud.drawWatchMap(
+            shown.map((b) => ({ x: b.x, z: b.z, name: this.nameOf(b.id), bot: b.bot, followed: b.id === this.follow })),
+            this.crate(),
+            { x: c.x, z: c.z, yaw: this.yaw },
+          );
+        }
+      } else {
+        const pos = p.move ?? (mine && mine.phase !== 'waiting' ? mine : null);
+        this.minimap.draw(pos ? { x: pos.x, z: pos.z, yaw: this.yaw } : null, this.crate());
+      }
     }
 
     if (!this.world) return;
     // light props: ease towards where the server has them (snapshots come 30 times a second)
     const k = 1 - Math.exp(-dt * 18);
-    for (const [id, p] of this.props) {
-      if (p.pos.distanceToSquared(p.target) < 1e-8 && p.q.angleTo(p.turn) < 1e-4) continue;
-      p.pos.lerp(p.target, k);
-      p.q.slerp(p.turn, k);
-      this.world.moveProp(id, p.pos, p.q);
+    for (const [id, pr] of this.props) {
+      if (pr.pos.distanceToSquared(pr.target) < 1e-8 && pr.q.angleTo(pr.turn) < 1e-4) continue;
+      pr.pos.lerp(pr.target, k);
+      pr.q.slerp(pr.turn, k);
+      this.world.moveProp(id, pr.pos, pr.q);
     }
     this.world.update(this.camera.position);
     this.sounds(bodies, dt);
@@ -845,7 +1074,7 @@ export class GameView {
     if (!s) return;
     s.setVolume(this.settings.volume);
     s.listen(this.camera);
-    const mine = bodies.find((b) => b.id === this.me);
+    const mine = bodies.find((b) => b.id === this.pov);
     s.update(mine?.phase === 'alive' ? mine.hp : null, mine?.phase === 'dropping');
     // the drop: the canopy opens as the fall starts
     if (mine && mine.phase !== this.lastPhase2) {
@@ -855,7 +1084,7 @@ export class GameView {
     // footsteps: one every 1.6 m walking, 2.2 m running; crouching is silent
     const p = this.predict;
     for (const b of bodies) {
-      const own = b.id === this.me;
+      const own = b.id === this.pov;
       const pos = own && p.active && p.move ? p.move : b;
       const crouch = own && p.move ? p.move.crouch : b.crouch;
       if (b.phase !== 'alive' || crouch) {
@@ -877,10 +1106,11 @@ export class GameView {
       }
       this.strides.set(b.id, st);
     }
-    // the player's own reload
+    // the reload of the one whose eyes the view is
     const w = p.weapons;
-    const reloading = !!w && w.reload > 0;
-    if (reloading && !this.wasReloading && w) s.play(w.cur === 'pistol' ? 'reload_pistol' : 'bolt', { volume: 0.6 });
+    const reloading = this.watching ? mine?.phase === 'alive' && mine.reloading : !!w && w.reload > 0;
+    const cur = this.watching ? mine?.weapon : w?.cur;
+    if (reloading && !this.wasReloading && cur) s.play(cur === 'pistol' ? 'reload_pistol' : 'bolt', { volume: 0.6 });
     this.wasReloading = reloading;
   }
 
@@ -916,15 +1146,19 @@ export class GameView {
   private localShot(weapon: WeaponId, f: { x: number; y: number; z: number }): void {
     const m = this.predict.move!;
     const eye = { x: m.x, y: m.y + eyeOf(m), z: m.z };
-    const d = { x: f.x, y: f.y, z: f.z };
+    // the camera is placed now, not at the end of the frame, so the muzzle is not a frame behind
+    const sw = this.sway();
+    this.camera.position.set(eye.x, eye.y, eye.z);
+    this.camera.rotation.set(this.pitch + (sw.view ? sw.pitch : 0), this.yaw + (sw.view ? sw.yaw : 0), 0);
+    this.firstPersonShot(weapon, eye, { x: f.x, y: f.y, z: f.z });
+  }
+
+  /** A shot from the eyes the view is: the gun on screen fires, close sound, a streak from its muzzle. */
+  private firstPersonShot(weapon: WeaponId, eye: Vec3, d: Vec3): void {
     this.view.shot(weapon);
     this.sound?.play(weapon, { volume: 0.85, rate: 0.97 + Math.random() * 0.06, echo: 0.15 });
     if (weapon === 'sniper') setTimeout(() => this.sound?.play('bolt', { volume: 0.5 }), 450);
     // the shot travels from the eye (as on the server); its streak starts at the gun on screen
-    // (the camera is placed now, not at the end of the frame, so the muzzle is not a frame behind)
-    const sw = this.sway();
-    this.camera.position.set(eye.x, eye.y, eye.z);
-    this.camera.rotation.set(this.pitch + (sw.view ? sw.pitch : 0), this.yaw + (sw.view ? sw.yaw : 0), 0);
     const mz = this.view.muzzleWorld(this.camera);
     const muzzle = mz ? { x: mz.x, y: mz.y, z: mz.z } : { x: eye.x, y: eye.y - 0.12, z: eye.z };
     if (mz) this.fx.muzzle(muzzle);

@@ -15,6 +15,10 @@ export const CODE_WEAPON: Record<number, WeaponId | undefined> = { 1: 'pistol', 
 export type C2S =
   | { t: 'hello'; name: string; token?: string }
   | { t: 'join' }
+  /** Watch the game instead of playing (觀戰). */
+  | { t: 'watch' }
+  /** A spectator follows this player's view (null: the free camera, 上帝模式). */
+  | { t: 'follow'; id: number | null }
   | { t: 'leave' }
   | { t: 'drop'; x: number; z: number }
   | { t: 'in'; i: PackedInput[] }
@@ -44,15 +48,19 @@ export interface RecordRow {
   leftAt: number;
 }
 
-export type RefuseReason = 'full' | 'name' | 'badname';
+export type RefuseReason = 'full' | 'name' | 'badname' | 'nogame' | 'watchfull';
 
 export type S2C =
   | { t: 'welcome'; token: string; version: string }
-  | { t: 'lobby'; playing: number; max: number }
+  | { t: 'lobby'; playing: number; max: number; watching: number; maxWatch: number }
   | { t: 'joined'; id: number; tick: number }
+  /** Now watching the game (觀戰). */
+  | { t: 'watching'; tick: number }
   | { t: 'refused'; reason: RefuseReason }
-  | { t: 'left' }
-  | { t: 'rank'; rows: RankRow[] }
+  /** Out of the room; `ended`: the last player left while this one was watching. */
+  | { t: 'left'; ended?: boolean }
+  /** The ranking, and the names of those watching (shown under it). */
+  | { t: 'rank'; rows: RankRow[]; watchers: string[] }
   | { t: 'ev'; tick: number; ev: GameEvent[] }
   | { t: 'records'; name: string; rows: RecordRow[] }
   | { t: 'top'; rows: RecordRow[] }

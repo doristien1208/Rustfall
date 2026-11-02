@@ -33,6 +33,11 @@ export function parseC2S(raw: string): C2S | null {
       return { t: 'join' };
     case 'leave':
       return { t: 'leave' };
+    case 'watch':
+      return { t: 'watch' };
+    case 'follow':
+      if (m.id === null) return { t: 'follow', id: null };
+      return Number.isInteger(m.id) && (m.id as number) >= 0 && (m.id as number) < 1e6 ? { t: 'follow', id: m.id as number } : null;
     case 'drop': {
       const x = num(m.x, 1000);
       const z = num(m.z, 1000);

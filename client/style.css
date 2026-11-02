@@ -310,7 +310,8 @@ canvas.game {
 }
 
 .pack kbd,
-.prompt kbd {
+.prompt kbd,
+.watchbar kbd {
   font: inherit;
   font-size: 12px;
   padding: 0 4px;
@@ -588,13 +589,60 @@ canvas.game {
   margin: 10px 0;
 }
 
-.overlay.dropmap {
+.overlay.dropmap h2 {
+  margin: 0 0 4px;
+}
+
+.overlay.dropmap,
+.overlay.watchmap {
   flex-direction: column;
   background: rgba(10, 12, 14, 0.82);
 }
 
-.overlay.dropmap h2 {
+.overlay.watchmap h2 {
   margin: 0 0 4px;
+}
+
+/* ---- watching (觀戰) ---- */
+
+.watchbar {
+  display: none;
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 420px);
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 14px;
+  text-align: center;
+}
+
+.watchbar b {
+  color: #ffe27a;
+}
+
+.tags span {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.tags span.bot {
+  font-size: 11px;
+  color: #ff9a8a;
+}
+
+.overlay.rank .watchers {
+  margin: 10px 0 0;
+  color: var(--quiet);
+}
+
+.choose {
+  display: flex;
+  gap: 10px;
 }
 
 .overlay.dropmap .sub.warn {

@@ -1,9 +1,10 @@
 // Connections, the lobby (預備區) and the one room. A dropped connection keeps its player for a short
-// grace period (企劃 三: 10 s), so a Wi-Fi blip does not wipe the score.
+// grace period (企劃 三: 10 s), so a Wi-Fi blip does not wipe the score. Spectators (觀戰) have no grace:
+// they hold nothing worth keeping, and a reconnecting page asks to watch again.
 
 import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { MAX_PLAYERS, RULES, VERSION } from '../shared/constants';
+import { MAX_PLAYERS, MAX_WATCHERS, RULES, VERSION } from '../shared/constants';
 import type { C2S, S2C } from '../shared/protocol';
 import { log } from './log';
 import { Records, normalizeName } from './records';
@@ -17,6 +18,8 @@ export class Session {
   ws: WebSocket | null = null;
   name = '';
   playerId: number | null = null;
+  /** Watching the game (觀戰) rather than playing. */
+  watching = false;
   graceTimer: NodeJS.Timeout | null = null;
   private windowStart = 0;
   private count = 0;
@@ -62,11 +65,12 @@ export class Hub {
     this.graceMs = opts.graceMs ?? RULES.disconnectGrace * 1000;
   }
 
-  health(): { version: string; online: number; playing: number; tickMs: TickStats } {
+  health(): { version: string; online: number; playing: number; watching: number; tickMs: TickStats } {
     return {
       version: VERSION,
       online: [...this.sessions.values()].filter((s) => s.ws).length,
       playing: this.room?.game.humans.length ?? 0,
+      watching: this.room?.watchers.size ?? 0,
       tickMs: this.room?.stats() ?? { avg: 0, p99: 0, max: 0, cpu: { avg: 0, p99: 0, max: 0 } },
     };
   }
@@ -116,8 +120,15 @@ export class Hub {
       case 'join':
         this.join(s);
         break;
+      case 'watch':
+        this.watch(s);
+        break;
+      case 'follow':
+        this.room?.follow(s, msg.id);
+        break;
       case 'leave':
-        this.leave(s);
+        if (s.watching) this.unwatch(s);
+        else this.leave(s);
         s.send({ t: 'left' });
         s.send(this.lobbyMsg());
         break;
@@ -142,17 +153,17 @@ export class Hub {
   }
 
   private lobbyMsg(): S2C {
-    return { t: 'lobby', playing: this.room?.game.humans.length ?? 0, max: MAX_PLAYERS };
+    return { t: 'lobby', playing: this.room?.game.humans.length ?? 0, max: MAX_PLAYERS, watching: this.room?.watchers.size ?? 0, maxWatch: MAX_WATCHERS };
   }
 
   /** Tells everyone in the lobby how many are playing (entry screen: 遊戲進行中・3／4). */
   private lobbyChanged(): void {
     const msg = JSON.stringify(this.lobbyMsg());
-    for (const s of this.sessions.values()) if (s.playerId === null) s.sendRaw(msg);
+    for (const s of this.sessions.values()) if (s.playerId === null && !s.watching) s.sendRaw(msg);
   }
 
   private join(s: Session): void {
-    if (s.playerId !== null) return;
+    if (s.playerId !== null || s.watching) return;
     if (!cleanName(s.name)) {
       s.send({ t: 'refused', reason: 'badname' });
       return;
@@ -180,6 +191,37 @@ export class Hub {
     this.lobbyChanged();
   }
 
+  /** Starts watching (觀戰): only a game in progress, and at most MAX_WATCHERS at once. */
+  private watch(s: Session): void {
+    if (s.playerId !== null || s.watching) return;
+    if (!cleanName(s.name)) {
+      s.send({ t: 'refused', reason: 'badname' });
+      return;
+    }
+    if (!this.room) {
+      s.send({ t: 'refused', reason: 'nogame' });
+      return;
+    }
+    if (this.room.watchers.size >= MAX_WATCHERS) {
+      s.send({ t: 'refused', reason: 'watchfull' });
+      return;
+    }
+    this.room.addWatcher(s);
+    s.watching = true;
+    s.send({ t: 'watching', tick: this.room.game.tick });
+    s.send({ t: 'items', ...this.room.game.itemsState() });
+    log(`${s.name} 開始觀戰（${this.room.watchers.size} 人觀戰）`);
+    this.lobbyChanged();
+  }
+
+  private unwatch(s: Session): void {
+    if (!s.watching) return;
+    s.watching = false;
+    this.room?.removeWatcher(s);
+    log(`${s.name} 結束觀戰`);
+    this.lobbyChanged();
+  }
+
   /** Takes the player out of the room and records the visit; closes the room when it empties. */
   private leave(s: Session): void {
     const room = this.room;
@@ -190,6 +232,12 @@ export class Hub {
       log(`${p.name} 離開遊戲（${p.stats.score} 分）`);
     }
     if (room.game.humans.length === 0) {
+      // nothing left to watch: the spectators go back to the entry screen
+      for (const w of room.watchers.keys()) {
+        w.watching = false;
+        w.send({ t: 'left', ended: true });
+      }
+      room.watchers.clear();
       room.stop();
       this.room = null;
       log('遊戲房已關閉');
@@ -199,6 +247,7 @@ export class Hub {
 
   private disconnected(s: Session): void {
     s.ws = null;
+    this.unwatch(s);
     if (s.playerId === null) {
       this.sessions.delete(s.token);
       return;

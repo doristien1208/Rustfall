@@ -1,6 +1,7 @@
 // Keyboard and mouse for the first-person view. Keys are read by KeyboardEvent.code (their place on
 // the keyboard), so the layout and an IME do not matter. Every action can be rebound in the pause menu;
-// bindings are kept in this browser. The mouse buttons are fixed: left fires, right holds the scope.
+// bindings are kept in this browser. The mouse buttons are fixed: left fires, right holds the scope
+// (watching: left and right step through the players).
 
 export const DEFAULT_KEYS = {
   forward: 'KeyW',
@@ -18,6 +19,9 @@ export const DEFAULT_KEYS = {
   /** Pick up an item (held: open its cabinet or the supply crate). */
   interact: 'KeyE',
   rank: 'Tab',
+  /** Watching (觀戰): a player's view or the free camera, and the whole map. */
+  watchView: 'KeyV',
+  watchMap: 'KeyM',
 } as const;
 
 export type Action = keyof typeof DEFAULT_KEYS;
@@ -36,6 +40,8 @@ export const ACTION_LABELS: Record<Action, string> = {
   use: '使用道具（按住＋滾輪：換道具）',
   interact: '拿道具／開櫃／開補給箱',
   rank: '排名（按住）',
+  watchView: '觀戰：玩家視角／上帝模式',
+  watchMap: '觀戰：全圖',
 };
 
 const STORE = 'rustfall.keys';
@@ -103,6 +109,7 @@ export class Input {
   mouseLeft = false;
   mouseRight = false;
   private clicks = 0;
+  private rightClicks = 0;
   private wheel = 0;
   dx = 0;
   dy = 0;
@@ -180,6 +187,12 @@ export class Input {
     return c;
   }
 
+  takeRightClicks(): number {
+    const c = this.rightClicks;
+    this.rightClicks = 0;
+    return c;
+  }
+
   takeWheel(): number {
     const w = this.wheel;
     this.wheel = 0;
@@ -215,7 +228,10 @@ export class Input {
       this.mouseLeft = true;
       this.clicks++;
     }
-    if (e.button === 2) this.mouseRight = true;
+    if (e.button === 2) {
+      this.mouseRight = true;
+      this.rightClicks++;
+    }
   };
 
   private mouseUp = (e: MouseEvent) => {

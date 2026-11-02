@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { RULES } from '../shared/constants';
+import { MAX_WATCHERS, RULES } from '../shared/constants';
 import { decodeSnapshot, type Snapshot } from '../shared/net/snapshot';
 import type { C2S, S2C } from '../shared/protocol';
 import { createApp } from '../server/app';
@@ -176,4 +176,78 @@ describe('websocket round', () => {
     fifth.send({ t: 'join' });
     expect((await fifth.wait('refused')).reason).toBe('full');
   });
+});
+
+describe('watching (觀戰)', () => {
+  it('watches without a place: follows a player, is listed, writes no record, goes back when the game ends', async () => {
+    const { port, hub, file } = await start();
+    const v = await client(port, '看戲的');
+    await v.wait('lobby');
+    // nothing to watch yet
+    v.send({ t: 'watch' });
+    expect((await v.wait('refused')).reason).toBe('nogame');
+
+    const a = await client(port, '阿甲');
+    a.send({ t: 'join' });
+    const ja = await a.wait('joined');
+    expect((await v.wait('lobby', (m) => m.playing === 1)).watching).toBe(0);
+    v.send({ t: 'watch' });
+    await v.wait('watching');
+    await v.wait('items');
+    expect(hub.health()).toMatchObject({ playing: 1, watching: 1 });
+    // no place taken: four can still join, and the ranking lists the spectator under it
+    expect(hub.room!.game.humans).toHaveLength(1);
+    expect((await a.wait('rank', (m) => m.watchers.length === 1)).watchers).toEqual(['看戲的']);
+    // a spectator cannot play at the same time
+    v.send({ t: 'join' });
+    await sleep(100);
+    expect(hub.room!.game.humans).toHaveLength(1);
+
+    // the free camera gets bodies only; following a player brings that player's own state along
+    await sleep(100);
+    expect(v.snap!.bodies.some((b) => b.id === ja.id)).toBe(true);
+    expect(v.snap!.self).toBeNull();
+    v.send({ t: 'follow', id: ja.id });
+    await sleep(150);
+    expect(v.snap!.self?.id).toBe(ja.id);
+    expect(v.snap!.self!.weapons.ammo.pistol).toBe(RULES.weapons.pistol.magazine);
+    // a player who is not in the room (or a computer enemy) is the free camera
+    v.send({ t: 'follow', id: 999 });
+    await sleep(150);
+    expect(v.snap!.self).toBeNull();
+
+    // the last player leaves: the room closes, the spectator is told and goes back to the lobby
+    a.send({ t: 'leave' });
+    expect((await v.wait('left')).ended).toBe(true);
+    expect((await v.wait('lobby')).playing).toBe(0);
+    expect(hub.room).toBeNull();
+    const rows = JSON.parse(fs.readFileSync(file, 'utf8')) as { name: string }[];
+    expect(rows.map((r) => r.name)).toEqual(['阿甲']);
+  }, 10000);
+
+  it('lets eight watch at once, and a spectator leaving or dropping off frees the place', async () => {
+    const { port, hub } = await start();
+    const a = await client(port, '阿甲');
+    a.send({ t: 'join' });
+    await a.wait('joined');
+    const vs: Client[] = [];
+    for (let i = 0; i < MAX_WATCHERS; i++) {
+      const c = await client(port, `觀眾${i}`);
+      c.send({ t: 'watch' });
+      await c.wait('watching');
+      vs.push(c);
+    }
+    const late = await client(port, '晚到的');
+    late.send({ t: 'watch' });
+    expect((await late.wait('refused')).reason).toBe('watchfull');
+    vs[0]!.send({ t: 'leave' });
+    await vs[0]!.wait('left');
+    vs[1]!.ws.close();
+    await sleep(100);
+    expect(hub.health().watching).toBe(MAX_WATCHERS - 2);
+    late.send({ t: 'watch' });
+    await late.wait('watching');
+    // spectators add no simulation work and the player keeps playing
+    expect(hub.room!.game.humans).toHaveLength(1);
+  }, 10000);
 });

@@ -1,6 +1,7 @@
-// The entry screen (預備區, 企劃 三): nickname, whether a game is running, join, and the records by name.
+// The entry screen (預備區, 企劃 三): nickname, whether a game is running, play or watch (觀戰), and the
+// records by name.
 
-import { MAX_PLAYERS, NAME_MAX, NAME_MIN, VERSION } from '../../shared/constants';
+import { MAX_PLAYERS, MAX_WATCHERS, NAME_MAX, NAME_MIN, VERSION } from '../../shared/constants';
 import type { RecordRow, RefuseReason } from '../../shared/protocol';
 import { KEYS, keyLabel, type Action } from '../game/input';
 
@@ -13,16 +14,19 @@ const REFUSED: Record<RefuseReason, string> = {
   full: `房間已滿（${MAX_PLAYERS} 人），有人離開後才能加入`,
   name: '房間裡已經有人用這個名稱，請換一個',
   badname: `名稱要 ${NAME_MIN}–${NAME_MAX} 個字`,
+  nogame: '目前沒有遊戲可看',
+  watchfull: `觀戰人數已滿（${MAX_WATCHERS} 人）`,
 };
 
 export class Entry {
   readonly root = document.createElement('div');
   private playing = 0;
+  private watching = 0;
   private online = false;
 
   constructor(
     parent: HTMLElement,
-    actions: { join: (name: string) => void; records: (name: string) => void; top: () => void },
+    actions: { join: (name: string) => void; watch: (name: string) => void; records: (name: string) => void; top: () => void },
   ) {
     this.root.className = 'entry';
     let saved = '';
@@ -37,11 +41,12 @@ export class Entry {
         <p class="tag">廢城與廢工廠・狙擊槍與手槍・最多 ${MAX_PLAYERS} 名玩家＋電腦敵人</p>
         <label>暱稱 <input data-k="name" maxlength="${NAME_MAX}" placeholder="${NAME_MIN}–${NAME_MAX} 個字" value="${esc(saved)}"></label>
         <p class="status" data-k="status">連線中…</p>
-        <button class="primary" data-k="join" disabled>開始遊戲</button>
+        <div class="choose"><button class="primary" data-k="join" disabled>參戰</button><button data-k="watch" disabled>觀戰</button></div>
         <p class="error" data-k="error"></p>
         <details class="keys"><summary>操作說明</summary>
           <p>${keysHelp()}<br>
-          走向梯子即可往上爬；被擊倒 6 秒後重新選降落點。按鍵可在遊戲中的 Esc 選單裡改。</p>
+          走向梯子即可往上爬；被擊倒 6 秒後重新選降落點。按鍵可在遊戲中的 Esc 選單裡改。<br>
+          ${watchHelp()}</p>
         </details>
         <details class="keys"><summary>素材來源與授權</summary>
           <ul class="credits">
@@ -65,7 +70,7 @@ export class Entry {
     const name = q<HTMLInputElement>('name');
     const who = q<HTMLInputElement>('who');
     who.value = saved;
-    const join = () => {
+    const go = (how: 'join' | 'watch') => {
       const n = name.value.trim();
       try {
         localStorage.setItem(NAME_KEY, n);
@@ -73,10 +78,11 @@ export class Entry {
         /* ignore */
       }
       q('error').textContent = '';
-      actions.join(n);
+      actions[how](n);
     };
-    q('join').addEventListener('click', join);
-    name.addEventListener('keydown', (e) => e.key === 'Enter' && join());
+    q('join').addEventListener('click', () => go('join'));
+    q('watch').addEventListener('click', () => go('watch'));
+    name.addEventListener('keydown', (e) => e.key === 'Enter' && !q<HTMLButtonElement>('join').disabled && go('join'));
     q('find').addEventListener('click', () => who.value.trim() && actions.records(who.value.trim()));
     who.addEventListener('keydown', (e) => e.key === 'Enter' && who.value.trim() && actions.records(who.value.trim()));
     q('top').addEventListener('click', () => actions.top());
@@ -87,13 +93,19 @@ export class Entry {
     this.render();
   }
 
-  setLobby(playing: number): void {
+  setLobby(playing: number, watching: number): void {
     this.playing = playing;
+    this.watching = watching;
     this.render();
   }
 
   refused(r: RefuseReason): void {
-    this.root.querySelector('[data-k="error"]')!.textContent = REFUSED[r];
+    this.notice(REFUSED[r]);
+  }
+
+  /** A line under the buttons (a refusal, or why watching stopped). */
+  notice(text: string): void {
+    this.root.querySelector('[data-k="error"]')!.textContent = text;
   }
 
   showRecords(title: string, rows: RecordRow[], withName: boolean): void {
@@ -118,16 +130,26 @@ export class Entry {
   private render(): void {
     const status = this.root.querySelector('[data-k="status"]')!;
     const join = this.root.querySelector<HTMLButtonElement>('[data-k="join"]')!;
+    const watch = this.root.querySelector<HTMLButtonElement>('[data-k="watch"]')!;
     if (!this.online) {
       status.textContent = '連線中…';
-      join.disabled = true;
+      join.disabled = watch.disabled = true;
       return;
     }
     const full = this.playing >= MAX_PLAYERS;
-    status.textContent = this.playing === 0 ? '目前沒有遊戲' : full ? `遊戲進行中・已滿（${this.playing}／${MAX_PLAYERS}）` : `遊戲進行中・${this.playing}／${MAX_PLAYERS} 名玩家`;
-    join.textContent = this.playing === 0 ? '開始遊戲' : '加入遊戲';
+    const watchers = this.watching ? `・${this.watching} 人觀戰` : '';
+    status.textContent = this.playing === 0 ? '目前沒有遊戲（開始遊戲後才能觀戰）' : full ? `遊戲進行中・已滿（${this.playing}／${MAX_PLAYERS}）${watchers}` : `遊戲進行中・${this.playing}／${MAX_PLAYERS} 名玩家${watchers}`;
+    join.textContent = this.playing === 0 ? '參戰（開始遊戲）' : '參戰';
     join.disabled = full;
+    watch.disabled = this.playing === 0 || this.watching >= MAX_WATCHERS;
+    watch.title = this.playing === 0 ? '目前沒有遊戲可看' : this.watching >= MAX_WATCHERS ? `觀戰人數已滿（${MAX_WATCHERS} 人）` : '';
   }
+}
+
+/** The spectator's controls (觀戰), from the current key bindings. */
+function watchHelp(): string {
+  const k = (a: Action) => esc(keyLabel(KEYS[a]));
+  return `觀戰：滑鼠左／右鍵 換玩家・${k('watchView')} 玩家視角／上帝模式・${k('watchMap')} 全圖（點一下飛過去）・上帝模式用移動鍵飛行，${k('jump')}／${k('crouch')} 上下、${k('sprint')} 加速`;
 }
 
 /** The controls, from the current key bindings. */
