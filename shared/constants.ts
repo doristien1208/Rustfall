@@ -139,12 +139,15 @@ export const RULES = {
   /** A shield or vest spot on the map fills again this long after it is emptied. */
   gearRespawn: 90,
   /**
-   * Supply drops: when fewer than half the map's health packs are left lying about, a crate falls on
-   * one of the fixed drop points, shown on the minimap for the `fall` s it takes to come down from
-   * `height` m. It holds `packs` health packs and a shield or a vest; holding the interact key for
-   * `open` s opens it and spills them round it.
+   * Supply drops: a crate falls on one of the fixed drop points `first` s after the room opens, then
+   * `every` s after the last one was opened, or sooner when fewer than half the map's health packs are
+   * left lying about (one crate at a time). It shows on the minimap for the `fall` s it takes to come
+   * down from `height` m, holds `packs` health packs and a shield or a vest, and holding the interact
+   * key for `open` s opens it and spills them round it. One nobody opens within `expire` s of landing
+   * goes, and a new one falls on another drop point. The times are 暫定 (the user's request, 2026-11-02:
+   * the old rule, packs running short only, almost never came true).
    */
-  supply: { fall: 10, height: 80, packs: [2, 4], open: 1 },
+  supply: { fall: 10, height: 80, packs: [2, 4], open: 1, first: 120, every: 180, expire: 120 },
   /** Computer enemies (企劃 五). */
   bots: {
     /** Their health (players have RULES.hp). */

@@ -290,6 +290,49 @@ describe('items: two slots, shields, vests', () => {
     expect(events.filter((e) => e.e === 'item' && e.kind === 'crate' && !e.taken)).toHaveLength(1);
   });
 
+  it('a supply crate also comes on time: first after the room opens, then a while after the last was opened', () => {
+    const S = RULES.supply;
+    const g = new Game();
+    const a = g.addPlayer('甲');
+    const crates = () => g.items.filter((k) => k.kind === 'crate');
+    // every pack still there: nothing until the first is due
+    run(g, S.first - 2);
+    expect(crates()).toHaveLength(0);
+    run(g, 3);
+    expect(crates()).toHaveLength(1);
+    const c = crates()[0]!;
+    run(g, S.fall + 0.2);
+    place(g, a, c.x + 1, 0, c.z);
+    run(g, S.open + 0.5, () => {
+      if (crates().length) g.queueInput(a, input(a, { interact: true }));
+    });
+    expect(crates()).toHaveLength(0);
+    // the spilled packs put the count back up: the next one waits for its time
+    run(g, S.every - 2);
+    expect(crates()).toHaveLength(0);
+    run(g, 3);
+    expect(crates()).toHaveLength(1);
+  });
+
+  it('a crate nobody opens goes once it has waited too long, and a new one falls on another drop point', () => {
+    const S = RULES.supply;
+    events.length = 0;
+    const g = new Game();
+    run(g, S.first + 1.1);
+    const first = g.items.find((k) => k.kind === 'crate')!;
+    expect(first).toBeDefined();
+    run(g, S.fall + S.expire - 2);
+    expect(g.items.filter((k) => k.kind === 'crate')).toEqual([first]);
+    run(g, 3);
+    const now = g.items.filter((k) => k.kind === 'crate');
+    expect(now).toHaveLength(1);
+    expect(now[0]!.id).not.toBe(first.id);
+    expect(now[0]!.x !== first.x || now[0]!.z !== first.z).toBe(true);
+    expect(DROP_POINTS.some((p) => p.x === now[0]!.x && p.z === now[0]!.z)).toBe(true);
+    // the clients were told: the old one went, the new one is on its way
+    expect(events.some((e) => e.e === 'item' && e.id === first.id && e.taken)).toBe(true);
+  });
+
   it('drop points and gear spots are where they should be: crates under open sky, gear on a floor', () => {
     for (const p of DROP_POINTS) {
       expect(fits(p.x, p.z, 0, RULES.supply.height), `${p.x}, ${p.z}`).toBe(true);

@@ -254,6 +254,8 @@ export class Game {
   private readonly gearDue = new Map<number, number>();
   /** The supply crate falling or waiting to be opened, and what is in it (the clients do not know). */
   private crate: { id: number; contents: ItemKind[] } | null = null;
+  /** The tick the next supply crate is due, however many packs are left. */
+  private nextCrate = RULES.supply.first * TICK_HZ;
   private readonly rand: () => number;
   /** Light props (server physics), when the server attaches them. */
   props: PropWorld | null = null;
@@ -523,6 +525,7 @@ export class Game {
   private openCrate(c: ItemState): void {
     const contents = this.crate?.id === c.id ? this.crate.contents : [];
     this.crate = null;
+    this.nextCrate = this.tick + RULES.supply.every * TICK_HZ;
     contents.forEach((kind, i) => {
       const a = (i / contents.length) * Math.PI * 2;
       this.addItem({ kind, x: c.x + Math.cos(a) * 0.8, y: c.y, z: c.z + Math.sin(a) * 0.8, cabinet: false });
@@ -530,9 +533,10 @@ export class Game {
   }
 
   /**
-   * Once a second: emptied shield and vest spots whose time has come fill again, and when fewer than
-   * half the map's health packs are lying about (and no crate is on its way or unopened), a supply
-   * crate starts to fall on one of the drop points.
+   * Once a second: emptied shield and vest spots whose time has come fill again, and a supply crate
+   * starts to fall on one of the drop points when one is due or fewer than half the map's health packs
+   * are lying about (and no crate is on its way or unopened). A crate left unopened too long goes and
+   * falls again elsewhere.
    */
   private stepItems(): void {
     if (this.tick % TICK_HZ !== 0) return;
@@ -542,9 +546,24 @@ export class Game {
       const s = GEAR_SPOTS[spot]!;
       this.gearAt.set(this.addItem({ kind: s.kind, x: s.x, y: s.y, z: s.z, cabinet: false }).id, spot);
     }
+    const S = RULES.supply;
+    if (this.crate) {
+      const c = this.items.find((k) => k.id === this.crate!.id);
+      if (!c || this.tick < (c.land ?? 0) + S.expire * TICK_HZ) return;
+      // nobody came for it: it goes, and the next one falls somewhere else
+      this.takeItem(c, 0);
+      this.crate = null;
+      this.dropCrate(DROP_POINTS.filter((p) => p.x !== c.x || p.z !== c.z));
+      return;
+    }
     const packs = this.items.filter((k) => k.kind === 'pack').length;
-    if (this.crate || packs * 2 >= PACK_SPOTS.length) return;
-    const at = DROP_POINTS[Math.floor(this.rand() * DROP_POINTS.length)]!;
+    if (this.tick < this.nextCrate && packs * 2 >= PACK_SPOTS.length) return;
+    this.dropCrate(DROP_POINTS);
+  }
+
+  /** A supply crate starts to fall on one of `points`, with health packs and a shield or a vest in it. */
+  private dropCrate(points: readonly { x: number; z: number }[]): void {
+    const at = points[Math.floor(this.rand() * points.length)]!;
     const [lo, hi] = RULES.supply.packs;
     const n = lo! + Math.floor(this.rand() * (hi! - lo! + 1));
     const contents: ItemKind[] = [...Array<ItemKind>(n).fill('pack'), this.rand() < 0.5 ? 'shield' : 'vest'];
