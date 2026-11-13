@@ -64,7 +64,9 @@ export const RULES = {
   weapons: {
     pistol: {
       name: '手槍',
-      damage: 22,
+      // 26 since 2026-11-13 (was 22: five body hits on a computer enemy, seven on a player, felt too weak;
+      // now four and six, head shots two and three)
+      damage: 26,
       falloffStart: 10,
       falloffEnd: 40,
       falloffMin: 0.6,

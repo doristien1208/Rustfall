@@ -101,7 +101,7 @@ describe('websocket round', () => {
     expect(me.phase).toBe('alive');
     expect(him.phase).toBe('alive');
 
-    // a fires aimed head shots until b falls (four at 150 health), one input per tick like a real client
+    // a fires aimed head shots until b falls (three at 150 health), one input per tick like a real client
     let seq = snap.self!.lastSeq;
     const eye = { x: me.x, y: me.y + RULES.move.standEye, z: me.z };
     const head = { x: him.x, y: him.y + RULES.move.standEye, z: him.z + 0.0 };
@@ -109,7 +109,7 @@ describe('websocket round', () => {
     const len = Math.hypot(d.x, d.y, d.z);
     const yaw = Math.atan2(-d.x, -d.z);
     const pitch = Math.asin(d.y / len);
-    for (let shot = 0; shot < Math.ceil(RULES.hp / 44); shot++) {
+    for (let shot = 0; shot < Math.ceil(RULES.hp / 52); shot++) {
       for (let i = 0; i < 14; i++) {
         const fire = i === 0 ? ([d.x / len, d.y / len, d.z / len, a.snap!.tick] as [number, number, number, number]) : 0;
         a.send({ t: 'in', i: [[++seq, 0, 0, yaw, pitch, 0, 0, fire]] });
