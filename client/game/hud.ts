@@ -262,6 +262,7 @@ export class Hud {
       <label>空投動畫 <select data-s="dropAnim"><option value="full">完整</option><option value="simple">簡化（淡出淡入）</option></select></label>
       <label class="row"><input type="checkbox" data-s="sprintFov" ${s.sprintFov ? 'checked' : ''}> 衝刺時視野拉伸</label>
       <label class="row"><input type="checkbox" data-s="blood" ${s.blood ? 'checked' : ''}> 顯示血跡</label>
+      <label class="row"><input type="checkbox" data-s="watchCursor" ${s.watchCursor ? 'checked' : ''}> 觀戰時不鎖定滑鼠（游標可移到其他視窗；上帝模式按住滑鼠拖曳轉向）</label>
       <details class="keymap"><summary>按鍵設定（點按鍵後按下新的鍵）</summary><div data-k="keymap"></div><button data-a="resetkeys">恢復預設按鍵</button></details>
       <label>畫質 <select data-s="quality"><option value="auto">自動</option><option value="low">低</option><option value="mid">中</option><option value="high">高</option></select></label>
       <p class="sub">畫質在下次進入遊戲時生效。</p>

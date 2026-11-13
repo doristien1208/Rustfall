@@ -44,6 +44,12 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+/**
+ * A click a moment before the gun is ready is kept this long (seconds) and fires as soon as it can.
+ * Without it, clicking faster than the pistol fires (every 0.18 s) threw away every early click: six
+ * clicks a second gave three shots (measured 2026-11-13, when the pistol felt hard to kill with).
+ */
+const FIRE_BUFFER = 0.2;
 /** The spectator's free camera (上帝模式): flying speed (three times with the sprint key) and height limits, m. */
 const FLY = { speed: 12, fast: 3, low: 0.5, high: 80 } as const;
 const CAUSE_NAME: Record<KillCause, string> = { pistol: RULES.weapons.pistol.name, sniper: RULES.weapons.sniper.name, blast: '爆炸', fire: '燃燒' };
@@ -121,6 +127,8 @@ export class GameView {
   private fade = 0; // simple air drop: black screen 0..1
   private wantWeapon: WeaponId | null = null;
   private reloadPressed = false;
+  /** Until when (performance.now() ms) a click is still waiting to fire (see FIRE_BUFFER). */
+  private fireUntil = 0;
   private usePressed = false;
   /** Slot to select with the next input; and whether the wheel turned while the use key was held. */
   private wantSlot: number | null = null;
@@ -160,6 +168,8 @@ export class GameView {
   /** Who last knocked down each player, and how (a spectator may follow someone already down). */
   private readonly lastKill = new Map<number, { name: string; how: string }>();
   private readonly tagAt = new THREE.Vector3();
+  /** `?free` in the URL: never lock the pointer (embedded previews). */
+  private readonly urlFree: boolean;
   /** A Game Hub maintenance closing the room: when (performance.now() ms) and the hub's note. */
   private maint: { at: number; note: string } | null = null;
   private readonly preset;
@@ -192,12 +202,15 @@ export class GameView {
     this.hud.appendMinimap(this.minimap.canvas);
     this.hud.loading(0);
     void this.load();
-    this.input = new Input(canvas, new URLSearchParams(location.search).has('free'));
+    this.urlFree = new URLSearchParams(location.search).has('free');
+    this.input = new Input(canvas, this.urlFree);
+    this.applyWatchCursor();
     canvas.addEventListener('click', () => {
       if (!this.hud.dropMapOpen && !this.hud.watchMapOpen && !this.menuOpen) this.input.lock();
     });
     this.input.onLockChange = (locked) => {
-      if (!locked && !this.hud.dropMapOpen && !this.hud.watchMapOpen && !this.disposed) this.openMenu(true);
+      // losing the lock means Esc was pressed (the menu), unless the spectator just set the pointer free
+      if (!locked && !this.input.free && !this.hud.dropMapOpen && !this.hud.watchMapOpen && !this.disposed) this.openMenu(true);
       if (locked) this.openMenu(false);
     };
     net.onSnapshot = (s, at) => this.onSnapshot(s, at);
@@ -604,9 +617,29 @@ export class GameView {
     return list[0]?.id ?? null;
   }
 
+  /** The spectator's pointer as the setting says: free (other windows stay in reach) or locked into the game. */
+  private applyWatchCursor(): void {
+    if (!this.watching) return;
+    this.input.free = this.urlFree || this.settings.watchCursor;
+    // with the pointer free, the free camera turns while the left or right button is held
+    this.input.lookButtons = this.settings.watchCursor ? 3 : 4;
+  }
+
+  /** Sets the spectator's pointer free or locks it (the key, while watching). */
+  private setWatchCursor(free: boolean): void {
+    this.settings.watchCursor = free;
+    saveSettings(this.settings);
+    this.applyWatchCursor();
+    if (this.input.free) {
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (!this.hud.watchMapOpen && !this.menuOpen) this.input.lock();
+  }
+
   /** Keys and mouse while watching: step through players, switch view, the map, fly the free camera. */
   private watchControls(mx: number, my: number, dt: number): void {
     const i = this.input;
+    // works before the first click too: a spectator who never wants the pointer locked need not lock it once
+    if (i.takePressed(KEYS.watchCursor)) this.setWatchCursor(!this.settings.watchCursor);
     if (i.takePressed(KEYS.watchView) && (i.active || this.hud.watchMapOpen)) {
       if (this.follow === null) this.setFollow(this.nearestHuman());
       else {
@@ -679,13 +712,15 @@ export class GameView {
   /** The line at the top while watching: who, and the keys. */
   private watchLine(): string {
     const k = (code: string) => `<kbd>${esc(keyLabel(code))}</kbd>`;
+    const loose = this.settings.watchCursor;
+    const cursor = `${k(KEYS.watchCursor)} ${loose ? '鎖定滑鼠' : '釋放滑鼠'}`;
     if (this.follow === null) {
-      return `<b>觀戰・上帝模式</b>　${k(KEYS.forward)}${k(KEYS.left)}${k(KEYS.back)}${k(KEYS.right)} 飛行・${k(KEYS.jump)}／${k(KEYS.crouch)} 上下・${k(KEYS.sprint)} 加速・${k(KEYS.watchView)} 跟隨最近的玩家・${k(KEYS.watchMap)} 全圖・<kbd>Esc</kbd> 選單`;
+      return `<b>觀戰・上帝模式</b>　${k(KEYS.forward)}${k(KEYS.left)}${k(KEYS.back)}${k(KEYS.right)} 飛行・${k(KEYS.jump)}／${k(KEYS.crouch)} 上下・${k(KEYS.sprint)} 加速・${loose ? '按住滑鼠拖曳 轉向・' : ''}${k(KEYS.watchView)} 跟隨最近的玩家・${k(KEYS.watchMap)} 全圖・${cursor}・<kbd>Esc</kbd> 選單`;
     }
     const at = this.rank.findIndex((r) => r.id === this.follow);
     const row = this.rank[at];
     const score = row ? `（第 ${at + 1} 名・${row.score} 分）` : '';
-    return `<b>觀戰・${esc(this.nameOf(this.follow))}</b>${score}　滑鼠左／右鍵 換人・${k(KEYS.watchView)} 上帝模式・${k(KEYS.watchMap)} 全圖・<kbd>Esc</kbd> 選單`;
+    return `<b>觀戰・${esc(this.nameOf(this.follow))}</b>${score}　滑鼠左／右鍵 換人・${k(KEYS.watchView)} 上帝模式・${k(KEYS.watchMap)} 全圖・${cursor}・<kbd>Esc</kbd> 選單`;
   }
 
   /** Names over everyone's head in the free camera (on screen, in front of the camera). */
@@ -709,8 +744,12 @@ export class GameView {
     this.hud.showMenu(
       on,
       this.settings,
-      (s) => saveSettings(s),
-      () => this.input.lock(),
+      (s) => {
+        saveSettings(s);
+        this.applyWatchCursor();
+      },
+      // without pointer lock nothing closes the menu by itself
+      () => (this.input.free ? this.openMenu(false) : this.input.lock()),
       () => {
         this.net.send({ t: 'leave' });
         this.onExit();
@@ -750,7 +789,9 @@ export class GameView {
     const clicks = i.takeClicks();
     // an empty gun clicks
     if (clicks > 0 && w && on && w.ammo[w.cur] === 0 && w.reload <= 0) this.sound?.play('click', { volume: 0.6 });
-    if (clicks > 0 && w && this.predict.move && on) {
+    if (clicks > 0 && on) this.fireUntil = performance.now() + FIRE_BUFFER * 1000;
+    // the shot is asked for on every step until it leaves the gun (the rules decide which step that is)
+    if (performance.now() <= this.fireUntil && w && this.predict.move && on) {
       const m = this.predict.move;
       const sprint = isSprinting(m, inp.sprint && mz > 0 && !scope);
       const spread = spreadOf(w, { moving: Math.hypot(m.vx, m.vz) > 0.5, sprint, air: !m.ground, crouch: m.crouch, scoped: this.predict.scoped });
@@ -864,6 +905,7 @@ export class GameView {
         const inp = this.buildInput(renderTick);
         if (this.predict.active) {
           const r = this.predict.step(inp);
+          if (r.fired) this.fireUntil = 0;
           if (r.fired && inp.fire && this.predict.move) this.localShot(r.weapon as WeaponId, inp.fire);
         }
         batch.push(this.pack(inp));

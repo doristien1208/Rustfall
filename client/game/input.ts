@@ -22,6 +22,8 @@ export const DEFAULT_KEYS = {
   /** Watching (觀戰): a player's view or the free camera, and the whole map. */
   watchView: 'KeyV',
   watchMap: 'KeyM',
+  /** Watching: the mouse pointer locked into the game (hidden) or free. */
+  watchCursor: 'KeyF',
 } as const;
 
 export type Action = keyof typeof DEFAULT_KEYS;
@@ -42,6 +44,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   rank: '排名（按住）',
   watchView: '觀戰：玩家視角／上帝模式',
   watchMap: '觀戰：全圖',
+  watchCursor: '觀戰：鎖定／釋放滑鼠',
 };
 
 const STORE = 'rustfall.keys';
@@ -116,13 +119,17 @@ export class Input {
   locked = false;
   onLockChange: (locked: boolean) => void = () => {};
 
+  /** Mouse buttons (MouseEvent.buttons bits) that turn the view while held in `free` mode: the middle one. */
+  lookButtons = 4;
+
   /**
-   * `free`: controls work without pointer lock and the mouse looks while a button is held. Only for
-   * testing in embedded previews that refuse pointer lock (`?free` in the URL).
+   * `free`: controls work without pointer lock and the mouse looks while a button is held. For
+   * testing in embedded previews that refuse pointer lock (`?free` in the URL), and for spectators
+   * who want the pointer free for other windows (they turn it on and off while watching).
    */
   constructor(
     private readonly el: HTMLElement,
-    readonly free = false,
+    public free = false,
   ) {
     addEventListener('keydown', this.keyDown);
     addEventListener('keyup', this.keyUp);
@@ -240,7 +247,8 @@ export class Input {
   };
 
   private mouseMove = (e: MouseEvent) => {
-    if (!this.locked && !(this.free && (e.buttons & 4))) return; // test mode: look while the middle button is held
+    // free mode: look while a button is held over the game (not while dragging a slider in the menu)
+    if (!this.locked && !(this.free && e.buttons & this.lookButtons && e.target === this.el)) return;
     this.dx += e.movementX;
     this.dy += e.movementY;
   };

@@ -157,7 +157,7 @@ export class Entry {
 /** The spectator's controls (觀戰), from the current key bindings. */
 function watchHelp(): string {
   const k = (a: Action) => esc(keyLabel(KEYS[a]));
-  return `觀戰：滑鼠左／右鍵 換玩家・${k('watchView')} 玩家視角／上帝模式・${k('watchMap')} 全圖（點一下飛過去）・上帝模式用移動鍵飛行，${k('jump')}／${k('crouch')} 上下、${k('sprint')} 加速`;
+  return `觀戰：滑鼠左／右鍵 換玩家・${k('watchView')} 玩家視角／上帝模式・${k('watchMap')} 全圖（點一下飛過去）・${k('watchCursor')} 鎖定／釋放滑鼠・上帝模式用移動鍵飛行，${k('jump')}／${k('crouch')} 上下、${k('sprint')} 加速`;
 }
 
 /** The controls, from the current key bindings. */
